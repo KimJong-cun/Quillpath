@@ -82,8 +82,12 @@ export async function requestReply(profile:Profile,messages:{role:string,content
           if(current!==access())throw Error('权限或工作区已更改，请重新请求')
         }
         progress(labels[name])
-        content=await executeTool(name,args,current)
-        if(!access().allowed.includes(name))throw Error('工具权限已撤回')
+        content=await executeTool(name,args,current,()=>{
+          signal.throwIfAborted()
+          if(current!==access())throw Error('工具权限已撤回')
+        })
+        if((name==='list_files'||name==='read_text')&&access().workspace!==current.workspace)throw Error('工作区已更改，请重新请求')
+        if(name!=='write_text'&&!access().allowed.includes(name))throw Error('工具权限已撤回')
       }catch(e){content=e instanceof Error?e.message:'工具调用失败'}
       history.push({role:'tool',tool_call_id:call.id,content})
     }

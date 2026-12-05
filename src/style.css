@@ -15,6 +15,39 @@
 .webArticle{overflow:auto;background:white;padding:20px;line-height:1.8;overflow-wrap:anywhere;flex:1}
 .guestHost,.guestHost webview{display:flex;flex:1;min-height:0;width:100%}
 .preview .panehead form{flex:1;min-width:0}.preview .panehead input{width:100%;border:1px solid #d6ded7;border-radius:6px;padding:4px 6px;font:inherit}
+.paperArea{min-height:0;overflow-y:scroll;overscroll-behavior:contain;overflow-anchor:none}
+.pdfPages{position:relative;display:grid;gap:16px;margin-inline:auto}
+.pdfPage{position:relative;background:#fff;box-shadow:0 2px 10px #34433120;min-width:0}
+.pdfPage canvas{position:absolute;inset:0;width:100%;height:100%;box-shadow:none}
+.pdfPageError{position:absolute;inset:0;display:grid;place-items:center;color:#67756b;background:#fff}
+.workspaceTree .treeChildren{list-style:none;margin:0;padding:0}
+.workspaceTree .treeChildren .treeChildren{margin-left:8px;padding-left:8px;border-left:1px solid #cbd4cc}
+.workspaceTree .treeRow{gap:5px;min-height:28px;padding:3px 5px}
+.workspaceTree .treeFolder svg:first-child{width:13px;color:#657168}
+.workspaceTree .treeFolder svg:nth-child(2){color:#657168}
+.workspaceTree .treeFile{padding-left:23px}
+.workspaceTree .treeRow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.treeStatus{padding:6px 8px;color:#657168;font-size:12px}
+.loadingStatus{display:flex;align-items:center;gap:8px}
+.loadingStatus::before{content:'';flex:none;width:14px;height:14px;border:2px solid #cbd9d0;border-top-color:#286149;border-radius:50%;animation:loading-spin .75s linear infinite}
+.pdfLoading,.pdfPageError.loadingStatus{justify-content:center;color:#657168}
+.pdfLoading{min-height:150px}
+@keyframes loading-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.loadingStatus::before{animation:none}}
+.fileTools{flex-shrink:0;min-height:36px}
+.readerTools .zoomReset{min-width:44px;justify-content:center;font-variant-numeric:tabular-nums}
+.readerTools .zoomReset:disabled{opacity:1}
+.fileTools button[aria-pressed="true"]{background:#dee9df;color:#25583f}
+.filePreview{flex:1;min-height:0;overflow:auto;background:#fff}
+.filePreviewDocx{display:flex;flex-direction:column;background:#e9ede8}
+.fileMarkdown,.filePreviewStatus{padding:14px 20px}
+.fileMarkdown{max-width:850px;margin:0 auto}
+.docxPreview:not([hidden]){display:block;flex:1;min-height:0;width:100%;border:0}
+.imagePreview{display:block;max-width:100%;height:auto;margin:auto}
+.sourcePreview{display:flex;min-width:max-content;padding:12px 0;color:#24292f}
+.sourcePreview pre{margin:0;padding:0 16px;font:13px/1.65 'Cascadia Mono',Consolas,monospace;tab-size:4}
+.sourcePreview code{font:inherit}
+.sourcePreview .lineNumbers{position:sticky;left:0;text-align:right;color:#5b6570;background:#f6f8fa;border-right:1px solid #e4e8e4;user-select:none}
 .replyActivity{font-size:12px;color:#607167;margin:0 0 12px}.replyActivity summary{cursor:pointer;width:fit-content}.replyActivity ol{border-left:2px solid #cedbd0;margin:8px 0;padding-left:24px}.replyActivity[data-working=true] summary span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#518d6b;margin-right:7px;animation:workingPulse 1.3s ease-in-out infinite alternate}@keyframes workingPulse{to{opacity:.3}}@media(prefers-reduced-motion:reduce){.replyActivity summary span:before{animation:none!important}}
 .approvalCard{background:#f2f6f1;border:1px solid #c7d7c9;border-radius:9px;padding:12px;margin-bottom:12px}.approvalCard pre{white-space:pre-wrap;overflow:auto;max-height:180px;overflow-wrap:anywhere}.approvalCard button{border:1px solid #bdcdbf;margin-right:8px}.approvalCard button:first-of-type{background:#285e48;color:white}
 .fileActions>button{anchor-name:--file-trigger}.fileActions [popover]{position:fixed;position-anchor:--file-trigger;inset:auto;bottom:anchor(top);left:anchor(left);margin:0 0 6px;padding:5px;border:1px solid #d5ded6;border-radius:10px;box-shadow:0 5px 20px #25452e22;background:white;max-width:85vw}.fileActions [popover] button{display:block;width:100%;text-align:left;padding:8px 12px}.composer>div:has(.fileActions){gap:6px;flex-wrap:wrap}.composer select[aria-label="权限模式"]{font:inherit;font-size:12px;border:1px solid #d9e2da;border-radius:7px;padding:4px;background:#f7faf7}

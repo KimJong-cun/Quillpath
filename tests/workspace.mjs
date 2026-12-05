@@ -1,10 +1,21 @@
 ﻿import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
-const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'msedge'})
+import { chromium, expect } from 'playwright/test'
+import {createRequire} from 'node:module'
+const require = createRequire(import.meta.url)
+const Zip = createRequire(require.resolve('docx-preview'))('jszip')
+const docx = new Zip()
+docx.file('[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`)
+docx.file('_rels/.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`)
+docx.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+  <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>研究报告</w:t></w:r></w:p>
+  <w:tbl><w:tr><w:tc><w:p><w:r><w:t>试验结果</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+</w:body></w:document>`)
+const docxBytes = Array.from(await docx.generateAsync({type: 'uint8array'}))
+const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'msedge', ignoreDefaultArgs: ['--hide-scrollbars']})
 try {
   const page = await browser.newPage({viewport:{width:1440,height:900}})
   await page.goto('http://127.0.0.1:5173')
-  const ready = () => page.locator('canvas[data-ready="true"]').waitFor()
+  const ready = () => page.locator('canvas[data-ready="true"]').first().waitFor()
   await ready()
   for (const handle of await page.getByRole('separator').all()) {
     const box = await handle.boundingBox()
@@ -29,14 +40,139 @@ try {
   await page.locator('.tab.active button').last().click()
   await ready()
   assert.equal(await page.locator('.tab').count(),1)
-  await page.getByRole('button',{name:'下一页'}).click()
-  await page.locator('canvas[data-page="2"][data-ready="true"]').waitFor()
-  await page.locator('input[webkitdirectory]').setInputFiles('public/reports')
-  await page.locator('.tree').getByRole('button',{name:'methods.pdf',exact:true}).click()
+  const paper = page.getByRole('region', {name: 'PDF 页面预览'})
+  const pageNumber = page.getByLabel('PDF 当前页')
+  await expect(pageNumber).toHaveText('1 / 2')
+  await expect(paper.locator('[data-pdf-page]')).toHaveCount(2)
+  await paper.hover()
+  await page.mouse.wheel(0, 900)
+  await expect(pageNumber).toHaveText('2 / 2')
+  await expect(paper.locator('canvas[data-page="2"][data-ready="true"]')).toBeInViewport()
+  const scrollTop = await paper.evaluate(el => el.scrollTop)
+  assert.ok(scrollTop > 0)
+
+  await page.locator('.attachment').nth(1).click()
   await ready()
+  await expect(pageNumber).toHaveText('1 / 2')
+  await page.locator('.tab button').filter({hasText: '睡眠干预效果报告'}).click()
+  await expect(pageNumber).toHaveText('2 / 2')
+  await expect.poll(() => paper.evaluate(el => el.scrollTop)).toBe(scrollTop)
+
+  await paper.focus()
+  await page.keyboard.press('Home')
+  await expect(pageNumber).toHaveText('1 / 2')
+  const box = await paper.boundingBox()
+  const scrollbar = await paper.evaluate(el => ({
+    width: el.offsetWidth - el.clientWidth,
+    thumbHeight: el.clientHeight ** 2 / el.scrollHeight,
+  }))
+  assert.ok(scrollbar.width > 0)
+  const scrollbarX = box.x + box.width - scrollbar.width / 2
+  const thumbY = box.y + scrollbar.thumbHeight / 2
+  await page.mouse.move(scrollbarX, thumbY)
+  await page.mouse.down()
+  await page.mouse.move(scrollbarX, box.y + box.height - scrollbar.thumbHeight / 2, {steps: 8})
+  await page.mouse.up()
+  await expect(pageNumber).toHaveText('2 / 2')
+  await page.getByRole('button',{name:'上一页'}).click()
+  await expect(pageNumber).toHaveText('1 / 2')
+  await page.getByRole('button',{name:'下一页'}).click()
+  await expect(pageNumber).toHaveText('2 / 2')
+  await expect(paper.locator('canvas[data-page="2"][data-ready="true"]')).toBeInViewport()
+  await page.locator('input[webkitdirectory]').setInputFiles('public')
+  const tree = page.locator('.tree')
+  const reports = tree.getByRole('button', {name: 'reports', exact: true})
+  const methods = tree.getByRole('button', {name: 'methods.pdf', exact: true})
+  await expect(reports).toHaveAttribute('aria-expanded', 'false')
+  await expect(methods).toHaveCount(0)
+  await reports.click()
+  await expect(reports).toHaveAttribute('aria-expanded', 'true')
+  await methods.click()
+  await expect(page.locator('.tab.active')).toContainText('methods.pdf')
+  await ready()
+  await reports.click()
+  await expect(methods).toHaveCount(0)
   await page.locator('input[webkitdirectory]').setInputFiles('docs')
   await page.locator('.tree').getByRole('button',{name:'handoff.md'}).waitFor()
+  await tree.getByRole('button', {name: 'usage.md'}).click()
+  await expect(page.getByRole('heading', {name: 'EIagent 项目使用说明'})).toBeVisible()
+  const heading = page.getByRole('heading', {name: 'EIagent 项目使用说明'})
+  const originalHeight = (await heading.boundingBox()).height
+  await page.getByRole('button', {name: '放大', exact: true}).click()
+  await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
+  assert.ok((await heading.boundingBox()).height > originalHeight)
+  await page.getByRole('button', {name: '源码', exact: true}).click()
+  await expect(page.locator('.sourcePreview code')).toContainText('# EIagent 项目使用说明')
+  await page.locator('input[webkitdirectory]').setInputFiles('src')
+  await tree.getByRole('button', {name: 'main.tsx'}).click()
+  await expect(page.locator('.sourcePreview code')).toContainText('import')
+  await expect(page.locator('.sourcePreview .hljs-keyword').first()).toBeVisible()
+  await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
+  await page.locator('.tab').getByRole('button', {name: 'usage.md', exact: true}).click()
+  await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
+  await page.getByRole('button', {name: '重置缩放'}).click()
+  await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
   assert.equal(await page.locator('.tree').getByText('methods.pdf').count(),0)
+
+  const lazy = await browser.newPage()
+  await lazy.addInitScript(bytes => {
+    window.scannedFolders = []
+    window.showDirectoryPicker = async () => ({
+      kind: 'directory', name: '按需工作空间',
+      async *values() {
+        window.scannedFolders.push('root')
+        await new Promise(resolve => { window.finishListing = resolve })
+        yield {kind: 'directory', name: '子目录', async *values() {
+          window.scannedFolders.push('child')
+          yield {kind: 'file', name: '实验笔记.txt', async getFile() {
+            throw Error('仅浏览目录时不应读取文件内容')
+          }}
+          yield {kind: 'file', name: '报告.docx', async getFile() {
+            return new File([Uint8Array.from(bytes)], '报告.docx')
+          }}
+          yield {kind: 'file', name: '数据.bin', async getFile() {
+            return new File([Uint8Array.of(0, 255, 10)], '数据.bin')
+          }}
+        }}
+      },
+    })
+  }, docxBytes)
+  let showPdf
+  const waitForPdf = new Promise(resolve => { showPdf = resolve })
+  await lazy.route('**/reports/sleep.pdf', async route => {
+    await waitForPdf
+    await route.continue()
+  })
+  try {
+    await lazy.goto('http://127.0.0.1:5173')
+    await expect(lazy.getByText('正在加载 PDF…', {exact: true})).toBeVisible()
+  } finally {
+    showPdf()
+  }
+  await expect(lazy.getByText('正在加载 PDF…', {exact: true})).toHaveCount(0)
+  await lazy.getByRole('button', {name: '更改工作空间'}).click()
+  try {
+    await expect(lazy.getByText('正在读取工作空间…', {exact: true})).toBeVisible()
+  } finally {
+    await lazy.evaluate(() => window.finishListing?.())
+  }
+  const subfolder = lazy.getByRole('button', {name: '子目录'})
+  await expect(subfolder).toBeVisible()
+  assert.deepEqual(await lazy.evaluate(() => window.scannedFolders), ['root'])
+  await subfolder.click()
+  await expect(lazy.getByRole('button', {name: '实验笔记.txt'})).toBeVisible()
+  assert.deepEqual(await lazy.evaluate(() => window.scannedFolders), ['root', 'child'])
+  await lazy.getByRole('button', {name: '报告.docx', exact: true}).click()
+  const word = lazy.frameLocator('iframe[title="Word 文档预览"]')
+  await expect(word.getByText('研究报告', {exact: true})).toBeVisible()
+  await expect(word.locator('table')).toContainText('试验结果')
+  const cell = word.getByText('试验结果', {exact: true})
+  const cellWidth = (await cell.boundingBox()).width
+  await lazy.getByRole('button', {name: '放大', exact: true}).click()
+  await expect.poll(async () => (await cell.boundingBox()).width).toBeGreaterThan(cellWidth)
+  await lazy.getByRole('button', {name: '数据.bin', exact: true}).click()
+  await expect(lazy.locator('.filePreview pre')).toContainText('0000  00 ff 0a')
+  await expect(lazy.getByRole('link', {name: '下载文件'})).toHaveAttribute('download', '数据.bin')
   console.log('Workspace switch and PDF preview passed')
 } finally { await browser.close() }
 
