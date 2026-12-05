@@ -1,0 +1,36 @@
+export type Progress=(stage:string,text?:string)=>void
+
+export async function readReplyStream(response:Response,progress:Progress){
+  if(!response.body)throw Error('供应商返回空响应')
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer='',text='',finished=false
+  function event(block:string){
+    const data=block.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n')
+    if(!data)return
+    if(data.trim()==='[DONE]'){finished=true;return}
+    const packet=JSON.parse(data)
+    if(packet.error)throw Error(packet.error.message||'生成失败')
+    const choice=packet.choices?.[0],delta=choice?.delta
+    if(choice?.finish_reason)finished=true
+    if(delta?.reasoning_content||delta?.reasoning)progress('正在思考')
+    if(typeof delta?.content==='string'&&delta.content){
+      text+=delta.content
+      const fences=text.match(/^ {0,3}(?:`{3,}|~{3,})/gm)
+      progress((fences?.length||0)%2?'正在编写代码':'正在撰写回复',text)
+    }
+    if(delta?.annotations?.some((a:{type:string})=>a.type==='url_citation'))progress('已收到网页来源')
+  }
+  try{
+    while(!finished){
+      const chunk=await reader.read()
+      buffer+=chunk.value||''
+      const blocks=buffer.split(/\r?\n\r?\n/)
+      buffer=blocks.pop()||''
+      blocks.forEach(event)
+      if(chunk.done){event(buffer);break}
+    }
+  }finally{await reader.cancel().catch(()=>{})}
+  if(!finished)throw Error('回复传输中断')
+  if(!text.trim())throw Error('供应商未返回文字回复')
+  return text
+}
