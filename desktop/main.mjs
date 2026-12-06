@@ -1,18 +1,46 @@
-﻿import {app,BrowserWindow,net,protocol} from 'electron'
+﻿import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
 import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
 const dist=fileURLToPath(new URL('../dist/',import.meta.url))
 const isWeb=url=>/^https?:\/\//i.test(url)
-app.whenReady().then(async()=>{
+async function openWorkspace(){
 protocol.handle('eiagent',request=>{
   const url=new URL(request.url)
   const file=path.resolve(dist,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname))
   if(url.host!=='workspace'||!file.startsWith(path.resolve(dist)+path.sep))return new Response(null,{status:404})
   return net.fetch(pathToFileURL(file).href)
 })
-const win=new BrowserWindow({title:'EIagent',width:1440,height:900,autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:true}})
+const preload=fileURLToPath(new URL('./preload.cjs',import.meta.url))
+const win=new BrowserWindow({
+  title:'EIagent',width:1440,height:900,autoHideMenuBar:true,
+  show:false,backgroundColor:'#f4f6f2',
+  webPreferences:{preload,sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:true},
+})
+win.once('ready-to-show',()=>win.show())
+app.on('second-instance',()=>{
+  if(win.isMinimized())win.restore()
+  win.focus()
+})
+const keyPrefix='EIagent:provider-key:'
+function checkKeyRequest(event,value){
+  if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame
+    ||event.senderFrame.url!=='eiagent://workspace/'||typeof value!=='string'||value.length>131072)
+    throw new Error('Invalid provider key request')
+  if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))
+    throw new Error('OS key encryption is unavailable')
+}
+ipcMain.handle('provider-key:protect',(event,key)=>{
+  checkKeyRequest(event,key)
+  return safeStorage.encryptString(keyPrefix+key).toString('base64')
+})
+ipcMain.handle('provider-key:read',(event,encrypted)=>{
+  checkKeyRequest(event,encrypted)
+  const key=safeStorage.decryptString(Buffer.from(encrypted,'base64'))
+  if(!key.startsWith(keyPrefix))throw new Error('Invalid provider key')
+  return key.slice(keyPrefix.length)
+})
 win.webContents.on('will-navigate',event=>event.preventDefault())
 win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
 win.webContents.on('will-attach-webview',(event,prefs,params)=>{
@@ -29,7 +57,16 @@ win.webContents.on('did-attach-webview',(_,guest)=>{
     return {action:'deny'}
   })
 })
-await win.loadURL('eiagent://workspace/')
 app.on('window-all-closed',()=>app.quit())
+try {
+  await win.loadURL('eiagent://workspace/')
+} catch (error) {
+  if (win.isDestroyed()) return
+  console.error(error)
+  dialog.showErrorBox('EIagent 启动失败','无法加载工作台。请在项目目录运行 npm.cmd run build 后重试。')
+  app.quit()
+}
+}
 
-})
+if(app.requestSingleInstanceLock())app.whenReady().then(openWorkspace)
+else app.quit()

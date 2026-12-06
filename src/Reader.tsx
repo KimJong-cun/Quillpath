@@ -2,14 +2,14 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {getDocument, GlobalWorkerOptions, type PDFPageProxy, type RenderTask} from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {ChevronLeft, ChevronRight, Download} from 'lucide-react'
-import {PreviewZoom} from './PreviewZoom'
+import {PreviewZoom, type Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
 
 GlobalWorkerOptions.workerSrc = worker
 
-export type ReadingPosition = {page: number, progress: number, zoom: number}
+export type ReadingPosition = {page: number, progress: number, zoom: Zoom}
 type Page = {source: PDFPageProxy | null, aspect: number}
-const start: ReadingPosition = {page: 1, progress: 0, zoom: 100}
+const start: ReadingPosition = {page: 1, progress: 0, zoom: 'auto'}
 
 function PageCanvas({source}: {source: PDFPageProxy}) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -170,7 +170,7 @@ export function Reader({url, source, position, onPosition}: {
     savePosition(nextPage, scroller)
   }
 
-  function changeZoom(nextZoom: number) {
+  function changeZoom(nextZoom: Zoom) {
     reading.current = {...reading.current, zoom: nextZoom}
     onPosition(reading.current)
     setZoom(nextZoom)
@@ -189,7 +189,7 @@ export function Reader({url, source, position, onPosition}: {
       onScroll={event => updateFromScroll(event.currentTarget)}>
       {error ? <div role="alert">{error}</div> : !pages.length
         ? <div className="pdfLoading loadingStatus" role="status">正在加载 PDF…</div>
-        : <div ref={stack} className="pdfPages" style={{width: `${zoom}%`}}>
+        : <div ref={stack} className="pdfPages" style={{width: `${zoom === 'auto' ? 100 : zoom}%`}}>
         {pages.map(({source, aspect}, index) => {
           const number = index + 1
           return <div key={number} className="pdfPage" data-pdf-page={number} style={{aspectRatio: aspect}}>

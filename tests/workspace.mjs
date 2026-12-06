@@ -9,6 +9,7 @@ docx.file('_rels/.rels', `<Relationships xmlns="http://schemas.openxmlformats.or
 docx.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
   <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>研究报告</w:t></w:r></w:p>
   <w:tbl><w:tr><w:tc><w:p><w:r><w:t>试验结果</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+  <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
 </w:body></w:document>`)
 const docxBytes = Array.from(await docx.generateAsync({type: 'uint8array'}))
 const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'msedge', ignoreDefaultArgs: ['--hide-scrollbars']})
@@ -17,6 +18,7 @@ try {
   await page.goto('http://127.0.0.1:5173')
   const ready = () => page.locator('canvas[data-ready="true"]').first().waitFor()
   await ready()
+  await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
   for (const handle of await page.getByRole('separator').all()) {
     const box = await handle.boundingBox()
     await page.mouse.move(box.x+box.width/2, box.y+40)
@@ -96,6 +98,7 @@ try {
   await page.locator('.tree').getByRole('button',{name:'handoff.md'}).waitFor()
   await tree.getByRole('button', {name: 'usage.md'}).click()
   await expect(page.getByRole('heading', {name: 'EIagent 项目使用说明'})).toBeVisible()
+  await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
   const heading = page.getByRole('heading', {name: 'EIagent 项目使用说明'})
   const originalHeight = (await heading.boundingBox()).height
   await page.getByRole('button', {name: '放大', exact: true}).click()
@@ -112,6 +115,8 @@ try {
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
   await page.getByRole('button', {name: '重置缩放'}).click()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
+  await page.getByRole('button', {name: '自动', exact: true}).click()
+  await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
   assert.equal(await page.locator('.tree').getByText('methods.pdf').count(),0)
 
   const lazy = await browser.newPage()
@@ -166,6 +171,16 @@ try {
   const word = lazy.frameLocator('iframe[title="Word 文档预览"]')
   await expect(word.getByText('研究报告', {exact: true})).toBeVisible()
   await expect(word.locator('table')).toContainText('试验结果')
+  const wordPage = word.locator('section').first()
+  const frame = lazy.getByTitle('Word 文档预览')
+  const pageWidth = (await wordPage.boundingBox()).width
+  assert.ok(pageWidth < (await frame.boundingBox()).width)
+  const separator = await lazy.getByRole('separator').last().boundingBox()
+  await lazy.mouse.move(separator.x + separator.width / 2, separator.y + 40)
+  await lazy.mouse.down()
+  await lazy.mouse.move(separator.x - 80, separator.y + 40, {steps: 5})
+  await lazy.mouse.up()
+  await expect.poll(async () => (await wordPage.boundingBox()).width).toBeGreaterThan(pageWidth)
   const cell = word.getByText('试验结果', {exact: true})
   const cellWidth = (await cell.boundingBox()).width
   await lazy.getByRole('button', {name: '放大', exact: true}).click()

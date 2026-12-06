@@ -1,1 +1,23 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EIagent · 研究工作台</title></head><body style="margin:0"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>EIagent · 研究工作台</title>
+    <style>
+      .startup-status {
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        margin: 0;
+        background: #f4f6f2;
+        color: #255a46;
+        font: 14px/1.6 system-ui, "Microsoft YaHei", sans-serif;
+      }
+    </style>
+  </head>
+  <body style="margin:0">
+    <div id="root"><p class="startup-status" role="status">正在启动研究工作台…</p></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,14 +1,15 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Download} from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {SourcePreview} from './SourcePreview'
-import {PreviewZoom} from './PreviewZoom'
+import {PreviewZoom, type Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
 
 const textLimit = 256 * 1024
 const docxFrame = `<!doctype html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<style>html{overflow-y:scroll}.docx-wrapper{box-sizing:border-box;min-width:100%;width:max-content}</style>
 </head><body style="margin:0;background:#e9ede8"></body></html>`
 
 type Content = {kind: 'text', text: string, truncated: boolean}
@@ -40,12 +41,32 @@ async function readPreview(file: File): Promise<Content> {
   return {kind: 'binary', hex: rows.join('\n')}
 }
 
-function DocxPreview({file, zoom}: {file: File, zoom: number}) {
+function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit: number) => void}) {
+  const viewport = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState<Document>()
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (frame) frame.body.style.zoom = `${zoom}%`
   }, [frame, zoom])
+  useLayoutEffect(() => {
+    const iframe = viewport.current
+    if (status !== 'ready' || !frame || !iframe) return
+    const wrapper = frame.querySelector<HTMLElement>('.docx-wrapper')
+    if (!wrapper) return
+    const style = getComputedStyle(wrapper)
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+    const width = Array.from(wrapper.querySelectorAll<HTMLElement>(':scope > section'))
+      .reduce((widest, page) => Math.max(widest, page.offsetWidth), 0) + padding
+    if (width <= 0) return
+    function updateFit() {
+      const available = iframe!.contentDocument?.documentElement.clientWidth ?? 0
+      if (available) onFit(Math.max(1, Math.min(100, Math.floor(100 * available / width))))
+    }
+    updateFit()
+    const observer = new ResizeObserver(updateFit)
+    observer.observe(iframe)
+    return () => observer.disconnect()
+  }, [frame, status, onFit])
   useEffect(() => {
     if (!frame) return
     let active = true
@@ -66,19 +87,20 @@ function DocxPreview({file, zoom}: {file: File, zoom: number}) {
   return <>
     {status === 'loading' && <div className="pdfLoading loadingStatus" role="status">正在加载 Word 文档…</div>}
     {status === 'failed' && <div className="filePreviewStatus" role="alert">无法预览此 Word 文档</div>}
-    <iframe className="docxPreview" title="Word 文档预览" sandbox="allow-same-origin" srcDoc={docxFrame}
+    <iframe ref={viewport} className="docxPreview" title="Word 文档预览" sandbox="allow-same-origin" srcDoc={docxFrame}
       hidden={status !== 'ready'} onLoad={event => setFrame(event.currentTarget.contentDocument ?? undefined)}/>
   </>
 }
 
 export function FilePreview({source, onOpen, initialZoom, onZoom}: {
   source: WorkspaceFile, onOpen: (url: string) => void,
-  initialZoom?: number, onZoom: (zoom: number) => void,
+  initialZoom?: Zoom, onZoom: (zoom: Zoom) => void,
 }) {
   const [loaded, setLoaded] = useState<{file: File, url: string, content: Content}>()
   const [error, setError] = useState(false)
   const [sourceMode, setSourceMode] = useState(false)
-  const [zoom, setZoom] = useState(initialZoom ?? 100)
+  const [zoom, setZoom] = useState<Zoom>(initialZoom ?? 'auto')
+  const [fit, setFit] = useState(100)
   useEffect(() => {
     let active = true
     let url: string | undefined
@@ -97,10 +119,11 @@ export function FilePreview({source, onOpen, initialZoom, onZoom}: {
   if (error) return <div className="filePreviewStatus" role="alert">无法读取此文件</div>
   if (!loaded) return <div className="pdfLoading loadingStatus" role="status">正在加载文件…</div>
   const {file, url, content} = loaded
+  const percent = zoom === 'auto' ? fit : zoom
   const markdown = content.kind === 'text' && /\.(md|markdown)$/i.test(file.name)
   let view
   switch (content.kind) {
-    case 'docx': view = <DocxPreview file={file} zoom={zoom}/>; break
+    case 'docx': view = <DocxPreview file={file} zoom={percent} onFit={setFit}/>; break
     case 'image': view = <img className="imagePreview" src={url} alt={file.name}/>; break
     case 'audio': view = <audio controls src={url}/>; break
     case 'video': view = <video controls className="imagePreview" src={url}/>; break
@@ -121,10 +144,10 @@ export function FilePreview({source, onOpen, initialZoom, onZoom}: {
         <button aria-pressed={!sourceMode} onClick={() => setSourceMode(false)}>预览</button>
         <button aria-pressed={sourceMode} onClick={() => setSourceMode(true)}>源码</button>
       </>}
-      <PreviewZoom zoom={zoom} onChange={next => {setZoom(next); onZoom(next)}}/>
+      <PreviewZoom zoom={zoom} fit={fit} onChange={next => {setZoom(next); onZoom(next)}}/>
       <a aria-label="下载文件" download={file.name} href={url}><Download/></a>
     </div>
     {content.kind === 'docx' ? <div className="filePreview filePreviewDocx">{view}</div>
-      : <div className="filePreview"><div style={{zoom: `${zoom}%`}}>{view}</div></div>}
+      : <div className="filePreview"><div style={{zoom: `${percent}%`}}>{view}</div></div>}
   </>
 }

@@ -1,6 +1,6 @@
 # EIagent 开发交接
 
-先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[首版需求](requirements.md)记录了 UI-001 至 UI-004 的原始验收场景，其中的候选技术栈属于早期提案。
+先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[首版需求](requirements.md)记录了 UI-001 至 UI-004 的原始场景和文件预览的补充验收。
 
 ## Git 提交
 
@@ -12,17 +12,14 @@
 
 执行 `npm.cmd run build` 完成类型检查并更新 `dist`。桌面版通过 [EIagent.cmd](../EIagent.cmd) 加载 `dist`，构建后重新打开桌面窗口即可读取新版本。
 
-在项目根目录后台启动浏览器测试依赖的 Vite 服务。测试结束后，如服务由本次测试启动，使用 `Stop-Process -Id $vite.Id` 清理。
-
-```powershell
-$vite = Start-Process node -ArgumentList 'node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5173','--strictPort' -WindowStyle Hidden -RedirectStandardOutput vite.log -RedirectStandardError vite-error.log -PassThru
-```
+项目只维护 Electron 桌面版。使用 `npm.cmd test` 构建并运行桌面回归和流式回复测试。下表的 Edge 和供应商网页用例记录历史验证结果。
 
 | 命令 | 覆盖范围 | 本次结果 |
 |---|---|---|
 | `npm.cmd run build` | TypeScript 检查和生产构建 | 通过，Vite 提示部分构建产物超过 500 kB |
-| `npm.cmd run check:deps` | 使用 [.dependency-cruiser.cjs](../.dependency-cruiser.cjs) 检查 `src` 和 `desktop` 的循环依赖 | 通过。临时 TypeScript 用例确认发现循环时退出码为 1 |
-| `npm.cmd test` | Edge 中验证三栏布局、PDF 标签、滚轮跨页、拖动滚动条、阅读位置恢复和工作空间切换 | 通过 |
+| `npm.cmd run check:deps` | 使用 [.dependency-cruiser.cjs](../.dependency-cruiser.cjs) 检查 `src` 和 `desktop` 的循环依赖 | 通过，扫描 42 个模块和 63 条依赖 |
+| `npm.cmd test` | 构建、Electron 本地存储和流式回复回归 | 通过 |
+| `node tests/workspace.mjs` | Edge 中验证三栏布局、目录按需读取、加载提示、PDF 连续阅读、多格式预览和标签缩放 | 历史通过 |
 | `node tests/providers.mjs` | 用模拟接口验证供应商、模型选项、Markdown 和网页预览入口 | 通过 |
 | `node tests/approval.mjs` | 验证文件菜单随权限模式变化和文件列表审批的允许、拒绝分支 | 通过 |
 | `node tests/write-approval.mjs` | Edge 中使用模拟选择器和真实浏览器文件流，验证覆盖写入和提交前撤权 | 通过 |
@@ -39,16 +36,25 @@ $vite = Start-Process node -ArgumentList 'node_modules/vite/bin/vite.js','--host
 | [src/replyStream.ts](../src/replyStream.ts) | SSE 分块读取和回复状态更新 |
 | [src/toolAccess.ts](../src/toolAccess.ts) | 权限策略、工具声明和具体执行 |
 | [src/ReplyMarkdown.tsx](../src/ReplyMarkdown.tsx)、[src/Reader.tsx](../src/Reader.tsx)、[src/WebReader.tsx](../src/WebReader.tsx) | 回复渲染、PDF 阅读和网页预览 |
-| [src/FilePreview.tsx](../src/FilePreview.tsx)、[src/SourcePreview.tsx](../src/SourcePreview.tsx) | 工作空间文件预览、DOCX 渲染和源码高亮 |
+| [src/FilePreview.tsx](../src/FilePreview.tsx)、[src/SourcePreview.tsx](../src/SourcePreview.tsx)、[src/PreviewZoom.tsx](../src/PreviewZoom.tsx) | 多格式文件预览、DOCX 渲染、源码高亮和共享缩放控件 |
 | [desktop/main.mjs](../desktop/main.mjs) | Electron 窗口、应用资源协议及隔离的网页视图 |
-| [vite.config.mjs](../vite.config.mjs) | Vite 服务及旧版正文提取接口。当前右栏使用 Electron 网页视图或浏览器 iframe |
+| [vite.config.mjs](../vite.config.mjs) | Vite 构建、开发服务及旧版正文提取接口。桌面右栏使用 Electron 网页视图 |
+
+## 桌面版数据保存
+
+DATA-001 和 DATA-002 已实现。[desktopStorage.ts](../src/desktopStorage.ts) 使用 IndexedDB 保存对话、草稿、附件和供应商配置。保存供应商时等待写入事务提交，再退出设置界面。旧配置从同一应用数据目录的 Local Storage 自动迁移，旧版会话密钥需重新输入一次。API 密钥仍通过 [preload.cjs](../desktop/preload.cjs) 和 [main.mjs](../desktop/main.mjs) 交给操作系统加密。
+
+`node tests/desktop-storage.mjs` 使用隔离用户目录和模拟供应商，验证了实际退出并重启应用、继续对话、重开 PDF、恢复加密密钥和标记中断回复。`npm.cmd run build`、`npm.cmd run check:deps`、`npm.cmd test` 和 `node tests/providers.mjs` 已通过。升级现有桌面窗口时使用 [EIagent.cmd](../EIagent.cmd) 重新打开应用。
 
 ## 接续事项
 
-- UI-003 增加统一的预览缩放控件。[PreviewZoom](../src/PreviewZoom.tsx) 由 PDF 和其他本地文件共用。`npm.cmd test` 验证了 Markdown 和 DOCX 实际放大、标签缩放独立及重置。`npm.cmd run build` 和 `npm.cmd run check:deps` 通过。
-- UI-003 扩展为从文件树预览 Markdown、DOCX、代码、媒体和其他文件。`npm.cmd test` 在 Edge 中验证 Markdown 源码切换、TypeScript 高亮、DOCX 文本及表格、二进制内容和下载入口。`npm.cmd run build` 和 `npm.cmd run check:deps` 通过。DOCX 样式还可用实际论文和桌面窗口复核。
-- 工作空间文件树和 PDF 加载提示为 UI-003 的浏览增强。支持目录选择 API 时只读顶层，子目录在展开时读取。兼容选择器仍一次枚举文件。`npm.cmd test` 验证了延迟读取时的加载提示和按需读取，并覆盖兼容选择器、折叠及 PDF 预览。`npm.cmd run build`、`npm.cmd run check:deps`、`node tests/approval.mjs` 和 `node tests/write-approval.mjs` 均通过。原生目录对话框和实际大目录耗时待实测。
-- PDF 预览在 UI-003 和 UI-004 的基础上改为纵向连续阅读。[Reader](../src/Reader.tsx) 按需渲染滚动区域附近的页面，[工作台](../src/main.tsx) 按文件保留当次会话的滚动位置和缩放。`npm.cmd run build` 和 `npm.cmd test` 均已通过，桌面版可重开窗口加载新构建。
+- DATA-001 和 DATA-002 增加了本地存储打开超时提示和原窗口重试、供应商测试对话与 JSON 备份。[启动入口](../src/main.tsx)、[桌面存储](../src/desktopStorage.ts)及[供应商设置](../src/Providers.tsx)已更新。通过 `npm.cmd test`、`node tests/desktop-storage.mjs` 和 `npm.cmd run check:deps`。桌面回归覆盖超时恢复、模拟认证失败和成功、实际下载 JSON、跳过重复项和移除导入的密钥字段。覆盖使用相同 Electron 入口和隔离数据目录，Windows 批处理启动的现有用户配置待手动复核。
+- DATA-002 新增供应商写入成功后会立即出现在设置左栏。桌面回归验证了连续添加两个供应商、重新进入设置、重启后恢复，以及切换后读取各自密钥。隔离测试模拟旧进程仍占用同一个数据目录时，第二个窗口的 IndexedDB 打开请求在五秒内未完成。升级后先关闭所有旧窗口，再通过 [EIagent.cmd](../EIagent.cmd) 启动。
+- DATA-002 增加了保存供应商后立即退出再重开的回归测试，并使用测试密钥验证旧配置迁移和加密存储。原版本在隔离数据目录中未复现重启丢失。修改后 `npm.cmd test` 与 `npm.cmd run check:deps` 已通过。通过 [EIagent.cmd](../EIagent.cmd) 重新打开即可使用新版。
+- 基础界面补充无既有需求编号。[工作台](../src/main.tsx)增加回复重试和 Markdown 复制、任务重命名与确认删除、示例模式配置入口和预览空状态提示。[布局模块](../src/workspaceLayout.ts)保存栏宽和开关状态，支持恢复默认布局。[桌面存储](../src/desktopStorage.ts)在同一事务中保存任务变更并清理已删除任务的专属附件。通过 `npm.cmd run build`、`npm.cmd run check:deps`、`node tests/basic-ui.mjs`、`node tests/desktop-storage.mjs`、`node tests/workspace.mjs`、`node tests/providers.mjs`、`node tests/approval.mjs`、`node tests/write-approval.mjs` 与 `node tests/stream.mjs`。重新运行 [EIagent.cmd](../EIagent.cmd) 可体验新版。
+- 桌面启动白屏优化无既有需求编号。[Electron 入口](../desktop/main.mjs)等待首帧绘制后显示窗口，[HTML 入口](../index.html)在前端加载和本地会话恢复期间显示启动提示。已通过 `npm.cmd run build`、`npm.cmd run check:deps`、`npm.cmd test` 和 `node tests/desktop-storage.mjs`。桌面回归模拟了本地存储读取延迟，验证提示可见且会话恢复后消失。重新通过 [EIagent.cmd](../EIagent.cmd) 打开即可体验，冷启动耗时尚未单独测量。
+- Codex `/init` 文档阅读要求无既有需求编号。[仓库钩子](../.codex/hooks.json)通过 [init-docs.mjs](../.codex/hooks/init-docs.mjs) 为原版初始化提示词补充通读开发交接、使用说明和首版需求的步骤。`node --test tests/codex-init.mjs` 与 `npm.cmd run check:deps` 已通过。下一步是在仓库根目录的 Codex CLI 中通过 `/hooks` 信任新增钩子，再运行 `/init` 进行交互验证。
+- UI-003、UI-004 的文件预览已通过上表的浏览器回归。目录按需读取使用模拟选择器验证，DOCX 使用含文本和表格的样本文档验证。下一步是在 Electron 中实测原生选目录、大目录加载耗时和实际论文的 DOCX 排版。
 - 用户提出考虑将 EI 会议写作技能接入工作台。已定位本机 `ei-writing-assistant:paper-mainline-review` 2.1.0 的 `SKILL.md`，目前仅完成主规则和接入点调研。可以从任务级技能选择、当前模式展示、请求构建处组合规则这三处着手，先确定是否需要支持文档交付。技能的五个模式为选题准备、写作、审核、文档和审核回复。选题确认顺序、审核默认只读以及完整论文默认四页约束都应保留。DOCX 生成与 Word 实测页数需要独立能力及验证。
 - 写入授权修复无既有需求编号。[src/Providers.tsx](../src/Providers.tsx) 和 [src/toolAccess.ts](../src/toolAccess.ts) 在提交文件前复核授权，撤权时放弃暂存内容。[回归用例](../tests/write-approval.mjs) 已验证文件内容和后续请求的工具声明。下一步是在 Electron 中用原生选择器验证本地文件的覆盖和撤权。
 - 供应商测试使用模拟服务。接入新的真实供应商时，分别验证 `GET /models`、对话、思考等级和工具调用支持情况。
