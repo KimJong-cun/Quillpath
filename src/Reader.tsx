@@ -1,11 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {getDocument, GlobalWorkerOptions, type PDFPageProxy, type RenderTask} from 'pdfjs-dist'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type {PDFPageProxy, RenderTask} from 'pdfjs-dist'
+import {getDocument} from './pdfDocument'
 import {ChevronLeft, ChevronRight, Download} from 'lucide-react'
 import {PreviewZoom, type Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
-
-GlobalWorkerOptions.workerSrc = worker
 
 export type ReadingPosition = {page: number, progress: number, zoom: Zoom}
 type Page = {source: PDFPageProxy | null, aspect: number}

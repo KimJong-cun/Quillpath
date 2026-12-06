@@ -1,0 +1,444 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 981a519..3afcdd4 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -30,11 +30,10 @@ import { resolvedItemDecisions } from './model/resolved';
+ import { buildReviewList, navigationOrder, nextUndecided, step } from './model/reviewList';
+ import { savedFilesMatch, type ReviewState, type SavedReview } from './storage/reviewStore';
+ import { ChangesList } from './ui/ChangesList';
+-import { ColumnsToggle } from './ui/ColumnsToggle';
+ import { CommentBubbles, CommentsToggle, type BubbleComment } from './ui/CommentBubbles';
+ import { ConfirmDialog } from './ui/ConfirmDialog';
+ import { CompareSettingsDialog } from './ui/CompareSettingsDialog';
+-import { DocumentPanel, type PanelControl, type RevertIcons } from './ui/DocumentPanel';
++import { DocumentPanel, type PanelControl } from './ui/DocumentPanel';
+ import { EngineStatus } from './ui/EngineStatus';
+ import { ExportDialog, exportFailure, type ExportStatus } from './ui/ExportDialog';
+ import { FileDropZones, type DocumentRole } from './ui/FileDropZones';
+@@ -42,12 +41,6 @@ import { InlineChangeCard } from './ui/InlineChangeCard';
+ import { LoadingModal } from './ui/LoadingModal';
+ import { Outline } from './ui/Outline';
+ import { CompareProgress, Progress } from './ui/Progress';
+-import { EditableToggle, FormatButtons, RevertButtons } from './ui/EditableToggle';
+-import { EditingHelpButton } from './ui/EditingHelp';
+-import { uneditableReason } from './ui/blockSegments';
+-import { EDIT_MESSAGES, type EditOutcome, type EditingOptions } from './ui/editing';
+-import type { FormatProperty } from './model/paragraphEdit';
+-import { Toast, type ToastMessage } from './ui/Toast';
+ import { RangeDialog, RangePickingBar, hasRange, rangeMessage } from './ui/RangeControl';
+ import { ResumePrompt } from './ui/ResumePrompt';
+ import { ThemeToggle } from './ui/ThemeToggle';
+@@ -58,7 +51,6 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
+ import { useCompareSettings } from './ui/useCompareSettings';
+ import { useExportSettings } from './ui/useExportSettings';
+ import { useTheme } from './ui/theme';
+-import { useNarrowWindow } from './ui/useNarrowWindow';
+ import { useViewSettings } from './ui/useViewSettings';
+ import { useEngine } from './ui/useEngine';
+ import { useAutoSave, useReviewStorage } from './ui/useReviewStorage';
+@@ -110,9 +102,6 @@ export function App() {
+   const [settings, setSettings] = useCompareSettings();
+   const [settingsOpen, setSettingsOpen] = useState(false);
+   const [view, setView] = useViewSettings();
+-  const narrow = useNarrowWindow();
+-  // A narrow window shows two columns; the setting is kept for when it is wider again (FR-25c).
+-  const threeColumns = view.threeColumns && !narrow;
+   const [theme, toggleTheme] = useTheme();
+   const ignored = useSameSet(
+     useMemo(() => (items && edits.itemTexts ? ignoredItems(items, edits.itemTexts, settings) : new Set<string>()), [items, edits.itemTexts, settings]),
+@@ -120,22 +109,13 @@ export function App() {
+ 
+   const [scrollLock, setScrollLock] = useState(true);
+   const leftRef = useRef<HTMLDivElement>(null);
+-  const middleRef = useRef<HTMLDivElement>(null);
+   const rightRef = useRef<HTMLDivElement>(null);
+-  /** The panels' controls, for inline edits (`showBlockUpdates`). */
++  /** The panels' controls, for replaying saved edits (`showBlockUpdates`). */
+   const leftControl = useRef<PanelControl>(null);
+-  const middleControl = useRef<PanelControl>(null);
+   const rightControl = useRef<PanelControl>(null);
+-  /** The panels shown, in order; a new array when the view changes. */
+-  const panelRefs = useMemo(() => (threeColumns ? [leftRef, middleRef, rightRef] : [leftRef, rightRef]), [threeColumns]);
++  const panelRefs = useMemo(() => [leftRef, rightRef], []);
+   const scrollController = useScrollSync(panelRefs, scrollLock, comparison);
+   const scrollers = useCallback(() => panelRefs.flatMap((panel) => (panel.current ? [panel.current] : [])), [panelRefs]);
+-  // The Resolved column, shown again, starts aligned with the Original's panel (also with the
+-  // scroll lock off).
+-  useEffect(() => {
+-    if (threeColumns && leftRef.current && middleRef.current) scrollController.align(leftRef.current, middleRef.current);
+-  }, [threeColumns, comparison, scrollController]);
+-
+   const [review, dispatch] = useReducer(decisionsReducer, INITIAL_DECISIONS);
+   const [currentItemId, setCurrentItemId] = useState<string | null>(null);
+   /** The current change's card in the Edited's panel was closed; it comes back with the next selection (FR-28a). */
+@@ -147,10 +127,6 @@ export function App() {
+   const [rangeState, setRangeState] = useState<RangeState>(initialRange(null));
+   const [picking, setPicking] = useState(false);
+   const [rangeOpen, setRangeOpen] = useState(false);
+-  /** The Edited panel's text can be edited (its Editable toggle); off for every review shown. */
+-  const [editing, setEditing] = useState(false);
+-  /** The editable paragraph the cursor was last in while editing (↺ ¶ reverts it). */
+-  const [cursorBlock, setCursorBlock] = useState<string | null>(null);
+   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+   /** The comment bubbles the reviewer closed in the Resolved column; not saved (FR-27c). */
+   const [closedBubbles, setClosedBubbles] = useState<ReadonlySet<string>>(new Set());
+@@ -184,8 +160,6 @@ export function App() {
+     setCurrentItemId(null);
+     setPicking(false);
+     setRangeOpen(false);
+-    setEditing(false);
+-    setCursorBlock(null);
+     setConfirmation(null);
+     setClosedBubbles(new Set());
+   }
+@@ -265,90 +239,13 @@ export function App() {
+     () => (comparison ? outOfRangeBlocks(comparison.analysis.index, rangeState.endPoint, positions) : new Set<string>()),
+     [comparison, rangeState, positions],
+   );
+-  // Inline edits in the Edited panel (docs/architecture.md, "Inline edits").
+-  const [toast, setToast] = useState<ToastMessage | null>(null);
+-  const showMessage = useCallback((text: string) => setToast((shown) => ({ text, id: (shown?.id ?? 0) + 1 })), []);
+-  const hideToast = useCallback(() => setToast(null), []);
+   const editSession = edits.session;
+-  const updateEdit = edits.update;
+-  const reasonOf = useCallback(
+-    (unid: string) => {
+-      const block = editSession?.blockElement(unid);
+-      return block && comparison ? uneditableReason(block, { outOfRange: outsideBlocks, uneditable: comparison.result.uneditableBlocks }) : 'not-a-paragraph';
+-    },
+-    [editSession, comparison, outsideBlocks],
+-  );
+-  const textOf = useCallback((unid: string) => editSession?.visibleText(unid) ?? '', [editSession]);
+-  /** An update of a block the reviewer typed in: shown in every panel; the Edited panel gets the block back also when nothing changed. */
+-  const applyEdit = useCallback(
+-    (unid: string, text: string, caret: number | undefined): EditOutcome => {
+-      let update: BlockUpdate | null;
+-      try {
+-        update = updateEdit(unid, text, caret);
+-      } catch {
+-        // An edit the model can't apply (an object deleted): the block as it was.
+-        const block = editSession?.blockElement(unid);
+-        if (block) rightControl.current?.replaceBlock(unid, block);
+-        return 'refused';
+-      }
+-      if (update) {
+-        showBlockUpdates([update], [leftControl.current, middleControl.current, rightControl.current], (itemIds) =>
+-          dispatch({ type: 'acceptAllUndecided', itemIds }),
+-        );
+-        return 'updated';
+-      }
+-      const block = editSession?.blockElement(unid);
+-      if (block) rightControl.current?.replaceBlock(unid, block);
+-      return 'unchanged';
+-    },
+-    [updateEdit, editSession],
+-  );
+-  const formatEdit = edits.format;
+-  /** Bold or italic set by the reviewer: shown in every panel like a text edit. */
+-  const applyFormat = useCallback<EditingOptions['onFormat']>(
+-    (...args) => {
+-      const update = formatEdit(...args);
+-      if (update) {
+-        showBlockUpdates([update], [leftControl.current, middleControl.current, rightControl.current], (itemIds) =>
+-          dispatch({ type: 'acceptAllUndecided', itemIds }),
+-        );
+-      }
+-    },
+-    [formatEdit],
+-  );
+-  const editingOptions = useMemo<EditingOptions | undefined>(
+-    () => (editing ? { reasonOf, textOf, onEdit: applyEdit, onFormat: applyFormat, onMessage: showMessage, onCursor: setCursorBlock } : undefined),
+-    [editing, reasonOf, textOf, applyEdit, applyFormat, showMessage],
+-  );
+-  /** The header's B / I: on the selected text of an editable paragraph; without one, says so. */
+-  const formatSelection = useCallback(
+-    (property: FormatProperty) => {
+-      if (!rightControl.current?.format(property)) showMessage(EDIT_MESSAGES.noSelection);
+-    },
+-    [showMessage],
+-  );
+-  const toggleEditing = useCallback(() => {
+-    setCursorBlock(null);
+-    setEditing((on) => !on);
+-  }, []);
+-
+   // Reverting inline edits: one change, one paragraph, or all of them, each after a confirmation.
+   // Nothing is accepted (no item is created); a change that disappears stops being the current one.
+   // Keyed on `edits.version`: the session changes in place.
+   const revertable = useMemo(() => editSession?.revertableChanges() ?? new Map<string, string>(), [editSession, edits.version]);
+   const revertableIds = useMemo(() => (revertable.size === 0 ? NO_IDS : new Set(revertable.keys())), [revertable]);
+   const editedBlockIds = useMemo(() => editSession?.editedBlocks().map((edit) => edit.unid) ?? [], [editSession, edits.version]);
+-  const revertIcons = useMemo<RevertIcons>(
+-    () => ({
+-      blocks: () => editSession?.editedBlocks().map((edit) => edit.unid) ?? [],
+-      of: (unid) => editSession?.revertableItems(unid) ?? NO_IDS,
+-      onRevert: (itemId) => {
+-        const unid = editSession?.revertableChanges().get(itemId);
+-        if (unid !== undefined) setConfirmation({ type: 'revertChange', unid, itemId });
+-      },
+-    }),
+-    [editSession],
+-  );
+   const requestRevertChange = useCallback(
+     (itemId: string) => {
+       const unid = revertable.get(itemId);
+@@ -357,9 +254,8 @@ export function App() {
+     [revertable],
+   );
+   const showReverts = (updates: BlockUpdate[]) => {
+-    showBlockUpdates(updates, [leftControl.current, middleControl.current, rightControl.current], () => {});
++    showBlockUpdates(updates, [leftControl.current, rightControl.current], () => {});
+     if (currentItemId !== null && !editSession?.items.some((item) => item.id === currentItemId)) setCurrentItemId(null);
+-    rightControl.current?.restoreCursor();
+   };
+ 
+   // The replay of a resumed review's edits, once the panels show its comparison. Nothing is
+@@ -369,7 +265,7 @@ export function App() {
+     if (!pendingEdits || editSession?.comparison !== pendingEdits.comparison) return;
+     setPendingEdits(null);
+     const { updates, skipped } = restoreEdits(pendingEdits.edits);
+-    showBlockUpdates(updates, [leftControl.current, middleControl.current, rightControl.current], () => {});
++    showBlockUpdates(updates, [leftControl.current, rightControl.current], () => {});
+     if (skipped > 0) setResumeNotice(skippedEditsNotice(skipped));
+   }, [pendingEdits, editSession, restoreEdits]);
+ 
+@@ -541,8 +437,7 @@ export function App() {
+   // picking the end point.
+   const cardItem = currentItemId === null ? undefined : itemById.get(currentItemId);
+   const cardLabel = cardItem && labelById.get(cardItem.id);
+-  // Hidden while editing: it would cover the text being edited.
+-  const showCard = view.inlineCard && !cardClosed && !picking && !editing && cardItem !== undefined && cardLabel !== undefined;
++  const showCard = view.inlineCard && !cardClosed && !picking && cardItem !== undefined && cardLabel !== undefined;
+   useEffect(() => {
+     if (!showCard) return;
+     const onKey = (event: KeyboardEvent) => {
+@@ -582,12 +477,6 @@ export function App() {
+   const requestFile = (role: DocumentRole, file: File) =>
+     editedBlockIds.length > 0 ? setConfirmation({ type: 'file', role, file, count: editedBlockIds.length }) : setFile(role, file);
+ 
+-  // The Edited panel header's ↺ ¶: the paragraph with the cursor while editing, else the current change's.
+-  const currentItem = currentItemId === null ? undefined : itemById.get(currentItemId);
+-  const revertParagraph = editing
+-    ? cursorBlock
+-    : (currentItem?.anchors.find((unid) => editedBlockIds.includes(unid)) ?? currentItem?.anchors[0] ?? null);
+-
+   const confirmAction = () => {
+     const action = confirmation;
+     setConfirmation(null);
+@@ -678,7 +567,7 @@ export function App() {
+             navigationDisabled={order.length === 0}
+             helpOpen={helpOpen}
+             onHelpOpenChange={setHelpOpen}
+-            threeColumns={threeColumns}
++            threeColumns={true}
+           />
+         )}
+         <button
+@@ -691,9 +580,6 @@ export function App() {
+           <span aria-hidden="true">⚙</span>
+         </button>
+         <EngineStatus state={engineState} onRetry={retry} />
+-        {comparison && (
+-          <ColumnsToggle threeColumns={view.threeColumns} disabled={narrow} onToggle={() => setView({ threeColumns: !view.threeColumns })} />
+-        )}
+         <ThemeToggle theme={theme} onToggle={toggleTheme} />
+       </header>
+ 
+@@ -719,47 +605,32 @@ export function App() {
+               </button>
+             </div>
+           )}
+-          <div className={`panels${threeColumns ? ' panels--three' : ''}`}>
+-            {(threeColumns ? (['left', 'resolved', 'right'] as const) : (['left', 'right'] as const)).map((side) => (
++          <div className="panels">
++            {(['left', 'resolved'] as const).map((side) => (
+               <DocumentPanel
+                 key={side}
+-                ref={side === 'left' ? leftRef : side === 'right' ? rightRef : middleRef}
+-                controlRef={side === 'left' ? leftControl : side === 'right' ? rightControl : middleControl}
++                ref={side === 'left' ? leftRef : rightRef}
++                controlRef={side === 'left' ? leftControl : rightControl}
+                 side={side}
+                 theme={theme}
+                 leftAligned={view.leftAligned}
+                 hideBlankParagraphs={view.hideBlankParagraphs}
+-                title={side === 'left' ? comparison.originalName : side === 'right' ? comparison.editedName : 'Resolved'}
+-                titleTooltip={side === 'resolved' ? 'Shows the resolved text; formatting as in the Edited document' : undefined}
++                title={side === 'left' ? '原稿' : 'AI 改良稿'}
++                titleTooltip={side === 'left' ? comparison.originalName : comparison.editedName}
+                 headerControls={
+                   side === 'resolved' ? (
+                     <CommentsToggle comments={bubbleComments} closed={closedBubbles} onToggleAll={toggleAllBubbles} />
+-                  ) : side === 'right' ? (
+-                    <>
+-                      <EditableToggle editing={editing} onToggle={toggleEditing} />
+-                      <FormatButtons editing={editing} onFormat={formatSelection} />
+-                      <RevertButtons
+-                        paragraphEdited={revertParagraph !== null && editedBlockIds.includes(revertParagraph)}
+-                        anyEdits={editedBlockIds.length > 0}
+-                        onRevertParagraph={() => revertParagraph !== null && setConfirmation({ type: 'revertParagraph', unid: revertParagraph })}
+-                        onRevertAll={() => setConfirmation({ type: 'revertAll', count: editedBlockIds.length })}
+-                      />
+-                      <EditingHelpButton />
+-                      <Toast message={toast} onHide={hideToast} />
+-                    </>
+                   ) : undefined
+                 }
+-                editing={side === 'right' ? editingOptions : undefined}
+-                revertIcons={side === 'right' ? revertIcons : undefined}
+                 document={comparison.document}
+                 ignored={ignored}
+                 settings={settings}
+-                decisions={review.decisions}
++                decisions={side === 'left' ? INITIAL_DECISIONS.decisions : review.decisions}
+                 currentItemId={currentItemId}
+                 onChangeClick={onChangeClick}
+                 overviewItems={side === 'resolved' ? NO_ITEMS : reviewable}
+                 outOfRangeItems={outOfRange}
+-                outOfRangeBlocks={side === 'right' ? undefined : outsideBlocks}
++                outOfRangeBlocks={outsideBlocks}
+                 resolved={side === 'resolved' ? resolved : undefined}
+                 scrollQuietly={scrollController.scrollQuietly}
+                 onPickParagraph={side === 'left' && picking ? pickParagraph : undefined}
+@@ -767,11 +638,11 @@ export function App() {
+                 onToggleComment={side === 'resolved' ? toggleBubble : undefined}
+                 bubbles={
+                   side === 'resolved' ? (
+-                    <CommentBubbles comments={bubbleComments} closed={closedBubbles} onClose={closeBubble} scrollerRef={middleRef} />
++                    <CommentBubbles comments={bubbleComments} closed={closedBubbles} onClose={closeBubble} scrollerRef={rightRef} />
+                   ) : undefined
+                 }
+                 card={
+-                  side === 'right' && showCard ? (
++                  side === 'resolved' && showCard ? (
+                     <InlineChangeCard
+                       item={cardItem}
+                       label={cardLabel}
+diff --git a/src/ui/DocumentPanel.tsx b/src/ui/DocumentPanel.tsx
+index 83d63b5..ee86926 100644
+--- a/src/ui/DocumentPanel.tsx
++++ b/src/ui/DocumentPanel.tsx
+@@ -53,7 +53,6 @@ export interface RevertIcons {
+   onRevert: (itemId: string) => void;
+ }
+ 
+-const SIDE_NAMES: Record<PanelSide, string> = { left: 'Original', right: 'Edited', resolved: 'Resolved' };
+ 
+ interface Props {
+   side: PanelSide;
+@@ -792,7 +791,7 @@ export const DocumentPanel = forwardRef<HTMLDivElement, Props>(function Document
+   }, [measure, side, contentVersion]);
+ 
+   return (
+-    <section className={`document-panel document-panel--${side}${editingOn ? ' document-panel--editing' : ''}`} aria-label={side === 'resolved' ? title : `${SIDE_NAMES[side]}: ${title}`}>
++    <section className={`document-panel document-panel--${side}${editingOn ? ' document-panel--editing' : ''}`} aria-label={title}>
+       <div className="document-panel__header">
+         <h2 className="document-panel__title" title={props.titleTooltip ?? title}>
+           {title}
+diff --git a/src/ui/FileDropZones.tsx b/src/ui/FileDropZones.tsx
+index 852b0be..10c4cb1 100644
+--- a/src/ui/FileDropZones.tsx
++++ b/src/ui/FileDropZones.tsx
+@@ -1,5 +1,4 @@
+ import { useId, useRef, useState, type DragEvent } from 'react';
+-import { ReviewDiagram } from './ReviewDiagram';
+ 
+ export type DocumentRole = 'original' | 'edited';
+ 
+@@ -111,7 +110,7 @@ interface ZonesProps {
+   disabled?: boolean;
+ }
+ 
+-/** The empty state: what the app does, one zone per document, Swap, the note that files stay local, and a sketch of the review screen. */
++/** The empty state: review instructions and one drop zone per document. */
+ export function FileDropZones({ original, edited, onFile, onSwap, disabled }: ZonesProps) {
+   return (
+     <div className="drop-zones">
+@@ -120,7 +119,7 @@ export function FileDropZones({ original, edited, onFile, onSwap, disabled }: Zo
+           <strong>Compare</strong> two versions of a Word document: deletions, insertions and moves are marked.
+         </li>
+         <li>
+-          <strong>Accept or reject</strong> each change and add <strong>comments</strong>; the Resolved column shows the result.
++          <strong>Accept or reject</strong> changes to update the AI draft on the right.
+         </li>
+         <li>
+           <strong>Resume</strong> later: your progress is saved in <strong>this browser</strong>, open the app again to resume.
+@@ -141,7 +140,6 @@ export function FileDropZones({ original, edited, onFile, onSwap, disabled }: Zo
+         </button>
+         <FileDropZone role="edited" file={edited} onFile={onFile} disabled={disabled} />
+       </div>
+-      <ReviewDiagram />
+     </div>
+   );
+ }
+diff --git a/src/ui/HelpPopover.tsx b/src/ui/HelpPopover.tsx
+index 7aa8de7..6ccd384 100644
+--- a/src/ui/HelpPopover.tsx
++++ b/src/ui/HelpPopover.tsx
+@@ -1,5 +1,4 @@
+ import { useCallback, useRef } from 'react';
+-import { EditingHelp } from './EditingHelp';
+ import { Legend } from './Legend';
+ import { usePopoverDismiss } from './usePopoverDismiss';
+ import { SHORTCUTS } from './useKeyboardShortcuts';
+@@ -53,12 +52,9 @@ export function HelpPopover({ open, onOpenChange, threeColumns }: Props) {
+           <h2>Colours</h2>
+           <Legend threeColumns={threeColumns} />
+           <p className="help__note">
+-            Formatting changes are not marked in the panels; review them in the formatting group of the changes list (its Fmt button shows it). Accepted
+-            changes are dimmed with ✓, rejected ones with ✗.
+-            {threeColumns && ' The Resolved column shows the result: decided changes on yellow with ✓ or ✗, undecided ones dotted.'}
++            Review formatting changes with the Fmt button in the changes list.
++            {threeColumns && ' In the AI draft, pending changes are dotted, accepted changes show ✓, and rejected changes revert to the original with a red ✗.'}
+           </p>
+-          <h2>Editing</h2>
+-          <EditingHelp />
+         </div>
+       )}
+     </div>
+diff --git a/src/ui/Legend.tsx b/src/ui/Legend.tsx
+index 650553b..44ecaef 100644
+--- a/src/ui/Legend.tsx
++++ b/src/ui/Legend.tsx
+@@ -13,10 +13,10 @@ export function Legend({ threeColumns }: { threeColumns: boolean }) {
+       </li>
+       {threeColumns && (
+         <>
+-          <li title="In the Resolved column">
+-            <span className="legend__sample legend__sample--decided">Decided</span>
++          <li title="In the AI draft">
++            <span className="legend__sample legend__sample--decided">Accepted</span>
+           </li>
+-          <li title="In the Resolved column">
++          <li title="In the AI draft">
+             <span className="legend__sample legend__sample--pending">Undecided</span>
+           </li>
+         </>
+diff --git a/src/ui/panel.css b/src/ui/panel.css
+index 3086e7b..8bc2578 100644
+--- a/src/ui/panel.css
++++ b/src/ui/panel.css
+@@ -171,6 +171,10 @@
+   background: var(--warning-bg);
+ }
+ 
++.doc[data-side='resolved'] :is(ins, del, .resolved-marker).change-rejected:not(.change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
++  background: color-mix(in srgb, var(--danger) 14%, transparent);
++}
++
+ .doc[data-side='resolved'] :is(ins, del)[data-change-id]:not(.change-accepted, .change-rejected, .change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
+   text-decoration: underline dotted var(--muted);
+   text-underline-offset: 0.2em;
+diff --git a/src/ui/useViewSettings.ts b/src/ui/useViewSettings.ts
+index 1faaaec..2ef638f 100644
+--- a/src/ui/useViewSettings.ts
++++ b/src/ui/useViewSettings.ts
+@@ -18,7 +18,7 @@ export interface ViewSettings {
+ 
+ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
+   inlineCard: true,
+-  changesList: false,
++  changesList: true,
+   outline: false,
+   threeColumns: true,
+   leftAligned: true,

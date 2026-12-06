@@ -1,24 +1,31 @@
 import type {Config} from './Providers'
+import type {DesktopWorkspaceBridge} from './workspaceFiles'
+import type {DocumentDraft} from './documents'
 
 declare global {
   interface Window {
     eiagentDesktop?: {
       protectProviderKey(key: string): Promise<string>
       readProviderKey(encrypted: string): Promise<string>
+      workspace: DesktopWorkspaceBridge
     }
   }
 }
 
+export type ReviewedDocument = {file: File, applied: boolean, path?: string}
 export type Message = {
   text: string
   user: boolean
+  documentIteration?: boolean
+  reviewedDocument?: ReviewedDocument
+  reviewedDocuments?: ReviewedDocument[]
   attachments?: number[]
   stages?: string[]
   notice?: string
   working?: boolean
   failed?: boolean
 }
-export type Task = {id?: string, named?: boolean, name: string, draft: string, messages: Message[]}
+export type Task = {id?: string, named?: boolean, name: string, draft: string, messages: Message[], document?: DocumentDraft}
 
 type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[]}
 export type SavedPdf = {id: string, file: File}

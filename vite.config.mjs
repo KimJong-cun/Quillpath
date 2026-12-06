@@ -59,4 +59,8 @@ function install(server){
     }
   })
 }
-export default {plugins:[{name:'workspace-web-reader',configureServer:install,configurePreviewServer:install}]}
+export default {
+  resolve:{dedupe:['diff','jszip']},
+  optimizeDeps:{entries:['index.html']},
+  plugins:[{name:'workspace-web-reader',configureServer:install,configurePreviewServer:install}],
+}

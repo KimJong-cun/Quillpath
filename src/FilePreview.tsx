@@ -9,7 +9,13 @@ import type {WorkspaceFile} from './workspaceFiles'
 const textLimit = 256 * 1024
 const docxFrame = `<!doctype html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
-<style>html{overflow-y:scroll}.docx-wrapper{box-sizing:border-box;min-width:100%;width:max-content}</style>
+<style>
+html{overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+.docx-wrapper{box-sizing:border-box;min-width:100%;width:max-content}
+/* Word page sizes rendered inline take precedence over the fallback width. */
+.docx-wrapper > section.docx{width:8.5in;overflow-wrap:anywhere}
+.docx-wrapper > section.docx span{overflow-wrap:anywhere}
+</style>
 </head><body style="margin:0;background:#e9ede8"></body></html>`
 
 type Content = {kind: 'text', text: string, truncated: boolean}
@@ -53,7 +59,7 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
     if (status !== 'ready' || !frame || !iframe) return
     const wrapper = frame.querySelector<HTMLElement>('.docx-wrapper')
     if (!wrapper) return
-    const style = getComputedStyle(wrapper)
+    const style = iframe.contentWindow!.getComputedStyle(wrapper)
     const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
     const width = Array.from(wrapper.querySelectorAll<HTMLElement>(':scope > section'))
       .reduce((widest, page) => Math.max(widest, page.offsetWidth), 0) + padding
@@ -65,6 +71,7 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
     updateFit()
     const observer = new ResizeObserver(updateFit)
     observer.observe(iframe)
+    observer.observe(wrapper)
     return () => observer.disconnect()
   }, [frame, status, onFit])
   useEffect(() => {
@@ -74,11 +81,31 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
       if ((event.target as Element | null)?.closest?.('a')) event.preventDefault()
     }
     frame.body.addEventListener('click', stopLink)
-    void import('docx-preview').then(async ({renderAsync}) => {
+    async function render(frame: Document) {
+      const [{parseAsync, renderDocument}, bytes] = await Promise.all([
+        import('docx-preview'), file.arrayBuffer(),
+      ])
       if (!active) return
-      await renderAsync(file, frame.body, frame.head, {renderAltChunks: false, useBase64URL: true})
-      if (active) setStatus('ready')
-    }).catch(() => {if (active) setStatus('failed')})
+      const options = {renderAltChunks: false, useBase64URL: true}
+      const document = await parseAsync(bytes, options)
+      const nodes = await renderDocument(document, options)
+      if (!active) return
+
+      // Keep the frame's own stylesheet and resource policy in the head.
+      const content = frame.createDocumentFragment()
+      const styles = frame.createDocumentFragment()
+      for (const node of nodes) {
+        (node.nodeName === 'STYLE' ? styles : content).appendChild(node)
+      }
+      if (!content.querySelector('.docx-wrapper > section')) {
+        setStatus('failed')
+        return
+      }
+      frame.head.append(styles)
+      frame.body.replaceChildren(content)
+      setStatus('ready')
+    }
+    void render(frame).catch(() => {if (active) setStatus('failed')})
     return () => {
       active = false
       frame.body.removeEventListener('click', stopLink)
@@ -88,7 +115,11 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
     {status === 'loading' && <div className="pdfLoading loadingStatus" role="status">正在加载 Word 文档…</div>}
     {status === 'failed' && <div className="filePreviewStatus" role="alert">无法预览此 Word 文档</div>}
     <iframe ref={viewport} className="docxPreview" title="Word 文档预览" sandbox="allow-same-origin" srcDoc={docxFrame}
-      hidden={status !== 'ready'} onLoad={event => setFrame(event.currentTarget.contentDocument ?? undefined)}/>
+      hidden={status !== 'ready'} onLoad={event => {
+        const document = event.currentTarget.contentDocument
+        if (document?.URL === 'about:srcdoc') setFrame(document)
+        else setStatus('failed')
+      }}/>
   </>
 }
 

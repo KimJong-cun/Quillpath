@@ -1,8 +1,44 @@
-export type WorkspaceFile = {kind: 'file', name: string, getFile: () => Promise<File>}
+export type WorkspaceFile = {kind: 'file', name: string, getFile: (bounded?: boolean) => Promise<File>}
 export type WorkspaceDirectory = {
-  kind: 'directory', name: string, values: () => AsyncIterable<WorkspaceEntry>
+  kind: 'directory', name: string, identity?: string, values: () => AsyncIterable<WorkspaceEntry>
 }
 type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
+type DesktopWorkspace = {id: string, name: string, identity: string}
+type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
+
+export type DesktopWorkspaceBridge = {
+  choose(): Promise<DesktopWorkspace | null>
+  restore(): Promise<DesktopWorkspace | null>
+  list(id: string, parts: string[]): Promise<{name: string, kind: WorkspaceEntry['kind']}[]>
+  read(id: string, parts: string[], bounded?: boolean): Promise<DesktopFile>
+  readAbsolute(path: string): Promise<DesktopFile>
+}
+
+function toFile(name: string, {data, type, lastModified}: DesktopFile) {
+  return new File([data], name, {type, lastModified})
+}
+
+export function desktopDirectory(bridge: DesktopWorkspaceBridge, workspace: DesktopWorkspace): WorkspaceDirectory {
+  function directory(name: string, parts: string[]): WorkspaceDirectory {
+    return {kind: 'directory', name, async *values() {
+      for (const entry of await bridge.list(workspace.id, parts)) {
+        const path = [...parts, entry.name]
+        if (entry.kind === 'directory') yield directory(entry.name, path)
+        else yield {kind: 'file', name: entry.name, async getFile(bounded) {
+          return toFile(entry.name, await bridge.read(workspace.id, path, bounded))
+        }}
+      }
+    }}
+  }
+  return {...directory(workspace.name, []), identity: workspace.identity}
+}
+
+const directoryIdentities = new WeakMap<WorkspaceDirectory, string>()
+export function workspaceIdentity(directory: WorkspaceDirectory) {
+  const identity = directory.identity ?? directoryIdentities.get(directory) ?? crypto.randomUUID()
+  directoryIdentities.set(directory, identity)
+  return identity
+}
 
 export function uploadedDirectory(files: File[]): WorkspaceDirectory {
   const root = new Map<string, WorkspaceEntry>()
@@ -36,13 +72,54 @@ export async function* workspacePaths(directory: WorkspaceDirectory, prefix = ''
   }
 }
 
-export async function workspaceFile(directory: WorkspaceDirectory, path: string): Promise<File | undefined> {
+export function workspaceRelativePath(path: unknown): string {
+  if (typeof path !== 'string') throw Error('请提供工作区相对路径')
+  const relative = path.replace(/\\/g, '/').replace(/\/$/, '')
+  if (relative.split('/').some(part => !part || part === '.' || part === '..' || /[:\x00-\x1f]/.test(part))) {
+    throw Error('请提供工作区相对路径，且路径不能包含上级目录')
+  }
+  return relative
+}
+
+export async function workspaceSubdirectory(root: WorkspaceDirectory, path: string): Promise<WorkspaceDirectory | undefined> {
+  let current = root
+  for (const part of path.split('/')) {
+    let child: WorkspaceDirectory | undefined
+    for await (const entry of current.values()) {
+      if (entry.name === part && entry.kind === 'directory') {
+        child = entry
+        break
+      }
+    }
+    if (!child) return
+    current = child
+  }
+  return current
+}
+
+export function isAbsoluteFilePath(path: string) {
+  return /^\//.test(path) || /^[a-z]:[\\/]/i.test(path)
+}
+
+export async function localFile(path: string, workspace?: WorkspaceDirectory): Promise<File> {
+  if (isAbsoluteFilePath(path)) {
+    const bridge = window.eiagentDesktop?.workspace
+    if (!bridge?.readAbsolute) throw Error('请在桌面版使用绝对路径读取文件')
+    return toFile(path.split(/[\\/]/).at(-1)!, await bridge.readAbsolute(path))
+  }
+  if (!workspace) throw Error('请先选择工作空间，或提供本机文件的绝对路径')
+  const file = await workspaceFile(workspace,workspaceRelativePath(path),true)
+  if (!file) throw Error('未找到工作区文件：'+path)
+  return file
+}
+
+export async function workspaceFile(directory: WorkspaceDirectory, path: string, bounded?: boolean): Promise<File | undefined> {
   const separator = path.indexOf('/')
   const name = separator < 0 ? path : path.slice(0, separator)
   for await (const entry of directory.values()) {
     if (entry.name !== name) continue
-    if (separator < 0 && entry.kind === 'file') return entry.getFile()
-    if (separator >= 0 && entry.kind === 'directory') return workspaceFile(entry, path.slice(separator + 1))
+    if (separator < 0 && entry.kind === 'file') return entry.getFile(bounded)
+    if (separator >= 0 && entry.kind === 'directory') return workspaceFile(entry, path.slice(separator + 1), bounded)
     break
   }
 }

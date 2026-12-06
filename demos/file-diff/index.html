@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>文件差异审阅</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>文件差异审阅</h1>
+          <p>逐条审阅改动，原文件保持原样。</p>
+        </div>
+        <div class="samples" role="group" aria-label="内置样例">
+          <button data-sample="word">Word</button>
+          <button data-sample="code">代码</button>
+          <button data-sample="json">JSON</button>
+        </div>
+      </header>
+      <details class="local">
+        <summary>对比自己的文件</summary>
+        <form id="files">
+          <label>原文件 <input type="file" name="before" required></label>
+          <label>建议文件 <input type="file" name="after" required></label>
+          <button class="primary">开始对比</button>
+        </form>
+      </details>
+      <div class="workspace">
+        <div class="source">
+          <h2 id="filename"></h2>
+          <p id="status" role="status"></p>
+        </div>
+        <div class="panes">
+          <section class="pane" aria-labelledby="review-title">
+            <h3 class="pane-title" id="review-title">差异审阅</h3>
+            <div id="content"></div>
+          </section>
+          <section class="pane" aria-labelledby="result-title">
+            <h3 class="pane-title" id="result-title">审阅结果</h3>
+            <div id="result"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

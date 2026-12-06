@@ -1,6 +1,6 @@
 ﻿import {useEffect,useRef,useState} from 'react'
 import {readReplyStream,type Progress} from './replyStream'
-import {definitions,executeTool,labels,type Access,type ToolName} from './toolAccess'
+import {definitions,executeTool,isDocumentTool,isWriteTool,labels,type Access,type ToolName} from './toolAccess'
 
 type Options={effort?:string,history?:number}
 type Profile={id:string,name:string,base:string,model:string,notes?:string,prompt?:string,models?:string[],options?:Record<string,Options>,encryptedKey?:string}
@@ -107,11 +107,13 @@ export async function requestReply(profile:Profile,messages:{role:string,content
         const current=access()
         if(!current.allowed.includes(name))throw Error('工具未授权')
         const args=JSON.parse(call.function.arguments)
-        if(current.mode==='询问我'||(current.mode==='AI 自行决定'&&name==='write_text')){
+        const draft=current.document?.read()
+        if(current.mode==='询问我'||(current.mode==='AI 自行决定'&&isWriteTool(name))){
           progress('等待确认 · '+labels[name])
           if(!await ask(name,args,current,signal))throw Error('用户拒绝此次调用')
           signal.throwIfAborted()
           if(current!==access())throw Error('权限或工作区已更改，请重新请求')
+          if(isDocumentTool(name)&&draft!==current.document?.read())throw Error('工作稿已更改，请重新请求')
         }
         progress(labels[name])
         content=await executeTool(name,args,current,()=>{
@@ -119,7 +121,7 @@ export async function requestReply(profile:Profile,messages:{role:string,content
           if(current!==access())throw Error('工具权限已撤回')
         })
         if((name==='list_files'||name==='read_text')&&access().workspace!==current.workspace)throw Error('工作区已更改，请重新请求')
-        if(name!=='write_text'&&!access().allowed.includes(name))throw Error('工具权限已撤回')
+        if(!isWriteTool(name)&&!access().allowed.includes(name))throw Error('工具权限已撤回')
       }catch(e){content=e instanceof Error?e.message:'工具调用失败'}
       history.push({role:'tool',tool_call_id:call.id,content})
     }

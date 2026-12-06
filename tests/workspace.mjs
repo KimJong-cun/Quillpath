@@ -111,7 +111,7 @@ try {
   await expect(page.locator('.sourcePreview code')).toContainText('import')
   await expect(page.locator('.sourcePreview .hljs-keyword').first()).toBeVisible()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
-  await page.locator('.tab').getByRole('button', {name: 'usage.md', exact: true}).click()
+  await page.getByRole('tab', {name: 'usage.md', exact: true}).click()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
   await page.getByRole('button', {name: '重置缩放'}).click()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
@@ -190,4 +190,3 @@ try {
   await expect(lazy.getByRole('link', {name: '下载文件'})).toHaveAttribute('download', '数据.bin')
   console.log('Workspace switch and PDF preview passed')
 } finally { await browser.close() }
-

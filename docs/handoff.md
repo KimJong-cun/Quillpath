@@ -1,6 +1,62 @@
 # EIagent 开发交接
 
-先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[首版需求](requirements.md)记录了 UI-001 至 UI-004 的原始场景和文件预览的补充验收。
+先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-003 的文档处理方案，以及现有界面和本地存储的验收条件。
+
+## Codex EI 写作插件
+
+2026 年 12 月 8 日，作者确认 EI 写作 Agent 继续在 Codex 插件内运行，首条流程为选题。该项无 EIagent 桌面端需求编号。已从安装缓存还原原本地市场的插件源码，位置为 `C:/Users/33088/Desktop/123test/paper-mainline-review-marketplace`，并安装 `ei-writing-assistant@paper-tools-local` 2.2.0。
+
+插件中的 `scripts/topic_flow.py`、`hooks/hooks.json` 和选题模式规则共同处理候选题批次、作者确认、四列 Excel 和最终定题。选题资料分析、候选理由和定题后的工程或数据方案仍由 Codex 执行。Excel 和状态位于使用时的工作目录 `.codex/ei-topic-flow`。
+
+在插件根目录执行 `python -m unittest discover -s tests -p test_topic_flow.py`，源包和安装包各通过 4 项测试。技能结构校验通过。直接调用安装包中的 Windows 钩子命令验证 PowerShell 和 CMD 都能处理模拟确认消息，并完成 Excel 导出和定题。 `codex plugin list --marketplace paper-tools-local` 显示 2.2.0 已安装并启用。EIagent 的 `npm.cmd run check:deps` 通过。尚未在交互会话中信任选题钩子并以真实选题完成一轮。下次在 Codex 使用 `/hooks` 检查并信任该插件的 `UserPromptSubmit` 钩子。
+
+## 开发状态
+
+WS-001 接入[工作空间初始化脚本](../desktop/init-workspace.mjs)。桌面版手动选择空目录时自动创建交付文档、代码、模板和参考资料目录，各写入中文 `README.md`。脚本也可独立运行，并可补齐只包含预置目录及说明的工作空间。已有项目文件和自定义说明得以保留。`npm.cmd test` 和 `npm.cmd run check:deps` 均通过，另用临时目录验证了命令行入口、补齐目录和重复运行。退出并重新启动 EIagent 后，使用「更改工作空间」选择空目录即可使用。
+
+DOC-002 支持同一任务同时保留多份待审文档。Agent 可继续打开并修改其他工作区文件。任务对话在对应回复列出各份文件，文档迭代浮窗可切换待审文件。应用或放弃只处理所选文件。重新打开工作区文件会继续使用任务里的已应用版本，原文件保持原样。[文档回归](../tests/document-tools.mjs)验证了同一轮两份 DOCX、独立审阅、重用工作稿、源文件字节保留和重启后恢复两份建议。 `npm.cmd test` 和 `npm.cmd run check:deps` 均通过。桌面版退出后重新启动即可加载新版。
+
+DOC-002 的桌面 Word 审阅已使用简体中文，覆盖同步滚动、改动导航、逐条和批量决定、统计、目录、比较设置、比较范围、下载和快捷键帮助。界面文案按 `eiagent` 构建模式选择，独立 docx-diff 演示使用英文。原稿、改良稿和差异片段照原文显示，底层引擎错误详情保留原始信息。 `npm.cmd test` 通过，最后一轮补充后复跑 `npm.cmd run build:word-review`、`node tests/document-tools.mjs`、`npm.cmd run check:deps` 和 docx-diff 类型检查均通过。现有审阅窗口可在关闭后重新打开，或退出桌面版后重新启动。
+
+DOC-002 排查旧 DOCX 审阅界面，截图对应的 Electron 进程于 10:54 启动，早于 11:10 生成的双栏审阅构建。启动器的单实例机制会唤起现有窗口。于 11:23 正常关闭旧进程并重新启动，`node tests/document-tools.mjs` 通过，覆盖重启后恢复待审 DOCX 并打开 docx-diff 双栏。用户的论文未纳入此回归。
+
+DOC-002 保留已处理的对话文件行，显示「已应用」或「已放弃」，可重新打开该轮保留的文件版本，重启后仍可查看。待审 Word 在[工作台浮窗](../src/DocumentReview.tsx)载入[融合演示使用的 docx-diff](../demos/docx-diff/source/src/App.tsx)，直接显示原稿、AI 改良稿和逐项审阅列表。应用时保存审阅结果，接受其余未处理的修改。关闭浮窗会保留待审建议，逐条决定在再次打开时重置。Markdown 继续使用融合演示的文本审阅组件。工作台构建会从现有 `demos/docx-diff/source` 生成 Word 审阅页面和运行时，新开发环境还需按该演示的说明安装其开发依赖。
+
+`npm.cmd test`、`npm.cmd run check:deps` 和 `npm.cmd --prefix demos/docx-diff/source run typecheck` 均通过。Electron 回归覆盖已审文件重开及重启恢复、双栏审阅、拒绝整段替换、部分接受和拒绝后写回工作稿，以及原始文件字节保留。复杂双栏论文的 Word 分页仍待实测。
+
+DOC-002 参考 VS Code Agent 的文件审阅入口，将[任务对话](../src/main.tsx)中的「审阅文档建议」改为可整行点击的待审文件，显示文件名和待审状态，打开后使用现有文档迭代浮窗。`npm.cmd test` 通过，[文档回归](../tests/document-tools.mjs)核对 Word 和 Markdown 文件名、待审状态、Enter 打开及 Esc 返回焦点。重新打开桌面版即可使用。
+
+DOC-002 的「审阅文档建议」改为显示在[任务对话](../src/main.tsx)中生成该建议的回复下方，点击打开文档迭代浮窗。待审建议会保存对应回复的位置，旧记录缺少位置时使用最近一条助手回复。`npm.cmd test` 通过，[文档回归](../tests/document-tools.mjs)覆盖聊天和浮窗生成建议、后续聊天时入口位置不变、应用或放弃后移除入口、重启后从原回复打开审阅。重新打开桌面版即可使用。
+
+Agent 文件读取支持工作区相对路径和桌面本机绝对路径。[文本读取](../src/fileReading.ts)处理任意扩展名的纯文本、DOCX 正文和 PDF 文本层。文件列表可按相对路径片段筛选。读取参考文件后，当前迭代稿仍可继续编辑。 `npm.cmd test` 和 `npm.cmd run check:deps` 通过，Electron 用例覆盖未知扩展名、二进制拒读、UTF-16、长文本续读、工作区内外的 Word、PDF、拒绝审批和稿件保留。
+
+DOC-002 支持从工作空间切换文档底稿。目录工具按相对目录及格式筛选，Agent 可将指定的 DOCX 或 Markdown 副本设为工作稿，并读取最近一次切换前的稿件。Electron 回归构造了 501 个无关文件，覆盖定向定位、路径校验、拒绝切换、保留原 Markdown 作为修订参考、编辑 Word 以及核对源文件字节。 `npm.cmd test` 和 `npm.cmd run check:deps` 通过。
+
+DOC-002 的文档迭代已接入[工作台浮窗](../src/DocumentIteration.tsx)。顶部入口使用应用内模态层，同一任务内可导入模板、提交要求、审批工具、查看差异和应用建议。关闭后可继续从正文工具栏打开待审建议，已应用工作稿也可在原预览栏查看。 `npm.cmd test` 和 `npm.cmd run check:deps` 均通过。Electron 回归覆盖浮窗层级、工具审批、Esc 关闭重开、聊天草稿保留和 Word、Markdown 的审阅下载。
+
+2026 年 12 月 8 日，DOC-001 至 DOC-003 基础版已接入桌面工作台。[文档处理](../src/documents.ts)负责 Markdown 和 DOCX 导入及生成建议，[Agent 工具](../src/toolAccess.ts)复用现有权限，[审阅面板](../src/DocumentReview.tsx)复用[融合演示差异组件](../demos/fused-diff/text-review.js)。当前任务保存已应用的工作稿和待审建议。Word 编辑通过 JavaScript 更新正文 XML，保留模板中的表格、节属性及其他文件部分。整份建议可应用或放弃。
+
+`npm.cmd test` 通过，包含 Electron 真机窗口上的新建、两种模板导入、段落样式识别、多轮修改、下载、只读、越界段落及重启恢复。[文档回归](../tests/document-tools.mjs)使用模拟模型接口和构造的 Word 模板。 `npm.cmd run check:deps`、融合演示入口的 `--verify`、浏览器工具审批与写入撤权回归均通过。真实复杂双栏论文的分页和格式仍待 Word 实测。
+
+2026 年 12 月 6 日，作者确认文档处理方向并暂缓开发。DOC-001 至 DOC-003 采用 DOCX Template Translator 分析样稿和检查输出，采用 SuperDoc 编辑工作稿和导出。论文的选题、论证、结构和写作顺序由作者自行决定。 [文档处理需求](requirements.md#已确认的文档处理方向)
+
+恢复开发后，先用一份真实双栏会议论文跑通导入、分轮补稿和 Word 导出。采用需求表中的验收条件检查多轮编辑和版式。方案目前为设计阶段。
+
+2026 年 12 月 7 日，增加 DOC-002 的独立对比演示。[演示入口](../demos/docx-diff/打开演示.cmd)复用 docx-diff 的官方发布构建和一对中文样稿。执行 `node demos/docx-diff/demo.mjs --verify`，验证浏览器识别 4 条改动、点击改动定位、接受其中 1 条以及两份输入文件字节保持一致。真实双栏论文的对比效果待验证。
+
+DOC-002 演示启动改由 Windows 分配本地端口。原端口 4198 落在系统排除范围内，绑定时复现 `EACCES`。通过 `& '.\demos\docx-diff\打开演示.cmd' --verify` 验证批处理入口、4 条改动和输入文件字节校验。
+
+DOC-002 演示采用左右两栏，左栏保留原稿，右栏随审阅决定更新 AI 改良稿。[演示说明](../demos/docx-diff/README.md)记录重建步骤，[上游补丁](../demos/docx-diff/two-pane.patch)保留界面改动。docx-diff 构建、类型检查、`npm.cmd run check:deps` 和批处理入口的 `--verify` 验证均通过。Edge 回归检查了拒绝新增段落、恢复表格原值、撤销拒绝、接受摘要改写、Word 导出及输入文件字节。下一步用真实双栏论文验证。
+
+DOC-002 的[文件差异演示](../demos/file-diff/README.md)用 `demos/file-diff/word-engine.js` 接入 docx-diff 的 Docxodus 13.0.0，用 `word-review.js` 显示表格、格式和红绿审阅结果，用 `word-pdf.mjs` 和 `word-pdf.vbs` 调用本机 Word 分页。代码和其他文本沿用 jsdiff。执行 `& '.\demos\file-diff\打开演示.cmd' --verify`，Edge 验证了正文标绿、拒绝表格改动后恢复原值并标红、撤销、字号和列宽说明、分栏和页边距的接受与恢复、分页符接受时两页和拒绝时一页、两份输入文件字节保持一致，以及代码、JSON、自选 YAML 和二进制提示。执行 `npm.cmd run check:deps` 通过，扫描 50 个模块和 80 条依赖。下一步用真实双栏论文检查复杂版式及样式继承。
+
+DOC-002 的 Word 和文本审阅共用 `demos/file-diff/review-ui.js` 中的卡片、按钮和状态文案。共用样式定义差异和结果的红绿配色，Word 左栏的版式差异预览默认折叠。执行演示入口的 `--verify`，验证 Word 和代码卡片的样式、拒绝色及撤销，并重新生成两种截图。依赖检查通过。下一步仍以真实论文验证复杂版式。
+
+DOC-002 新增[多文件融合演示](../demos/fused-diff/README.md)。左侧文件列表切换 Word、TypeScript 和 JSON，中间与右侧分别显示差异和审阅结果。切换文件保留本次审阅决定。新目录复用 `demos/file-diff` 的审阅组件和分页服务。执行 `& '.\demos\fused-diff\打开演示.cmd' --verify` 验证切换、状态保留、红色一致和 Word 分页。原 `file-diff` 的 `--verify` 和 `npm.cmd run check:deps` 均通过。下一步可用真实论文替换内置 Word 样稿。
+
+DOC-002 多文件融合演示在 `demos/fused-diff/word-preview.js` 直接使用 docx-diff 的 `DocumentPanel` 显示 Word 差异与审阅结果。融合演示 `--verify` 验证了原生面板、表格、接受标绿、拒绝标红以及从 Word 分页切回文档。原文件差异演示 `--verify` 与 `npm.cmd run check:deps` 均通过。
+
+DOC-002 按确认改用 `demos/docx-diff/source/dist` 的完整 Word 审阅页面及 `demos/docx-diff` 的原稿、AI 建议稿。融合演示 `--verify` 验证了原稿和改良稿面板、原工具栏、Word 表格接受与拒绝、切换保留和撤销、两份样稿字节，以及 TypeScript 与 JSON 的审阅。依赖检查通过。
 
 ## Git 提交
 
@@ -48,6 +104,14 @@ DATA-001 和 DATA-002 已实现。[desktopStorage.ts](../src/desktopStorage.ts) 
 
 ## 接续事项
 
+- Agent 教学第二课已确认交付条件，无既有需求编号。首查后完成两轮补查再交付，第一轮补查证据已齐时也继续。已回读[教学大纲](../agent-learning/教学大纲.md)并检查文档差异。下一课设计任务状态与恢复。
+
+- Agent 教学第一课已确认部分交付规则，无既有需求编号。补查两轮后仍只有两篇相关论文时，交付两篇候选文献并标明证据缺口。已回读[教学大纲](../agent-learning/教学大纲.md)并检查文档差异。下一课可沿此分支推演工具调用循环。
+
+- Agent 课程改为架构设计与纸面推演，无既有需求编号。[教学大纲](../agent-learning/教学大纲.md)记录职责划分、工具调用循环、状态与恢复、人工确认、验收和框架选型。已回读大纲并检查文档差异。下一课推演工具调用循环。
+
+- Agent 教学第一课，无既有需求编号。[课程大纲](../agent-learning/教学大纲.md)和 [第一课演示](../agent-learning/lesson-01/demo.ts)位于独立学习目录。执行 `node agent-learning/lesson-01/demo.ts` 得到两条去重记录和一条缺 DOI 的记录。`node --test agent-learning/lesson-01/literature.test.ts` 通过两项测试，`npm.cmd run check:deps` 通过桌面模块依赖检查。下一课在整理函数外接入模拟工具调用循环。
+
 - DATA-001 和 DATA-002 增加了本地存储打开超时提示和原窗口重试、供应商测试对话与 JSON 备份。[启动入口](../src/main.tsx)、[桌面存储](../src/desktopStorage.ts)及[供应商设置](../src/Providers.tsx)已更新。通过 `npm.cmd test`、`node tests/desktop-storage.mjs` 和 `npm.cmd run check:deps`。桌面回归覆盖超时恢复、模拟认证失败和成功、实际下载 JSON、跳过重复项和移除导入的密钥字段。覆盖使用相同 Electron 入口和隔离数据目录，Windows 批处理启动的现有用户配置待手动复核。
 - DATA-002 新增供应商写入成功后会立即出现在设置左栏。桌面回归验证了连续添加两个供应商、重新进入设置、重启后恢复，以及切换后读取各自密钥。隔离测试模拟旧进程仍占用同一个数据目录时，第二个窗口的 IndexedDB 打开请求在五秒内未完成。升级后先关闭所有旧窗口，再通过 [EIagent.cmd](../EIagent.cmd) 启动。
 - DATA-002 增加了保存供应商后立即退出再重开的回归测试，并使用测试密钥验证旧配置迁移和加密存储。原版本在隔离数据目录中未复现重启丢失。修改后 `npm.cmd test` 与 `npm.cmd run check:deps` 已通过。通过 [EIagent.cmd](../EIagent.cmd) 重新打开即可使用新版。
@@ -55,6 +119,22 @@ DATA-001 和 DATA-002 已实现。[desktopStorage.ts](../src/desktopStorage.ts) 
 - 桌面启动白屏优化无既有需求编号。[Electron 入口](../desktop/main.mjs)等待首帧绘制后显示窗口，[HTML 入口](../index.html)在前端加载和本地会话恢复期间显示启动提示。已通过 `npm.cmd run build`、`npm.cmd run check:deps`、`npm.cmd test` 和 `node tests/desktop-storage.mjs`。桌面回归模拟了本地存储读取延迟，验证提示可见且会话恢复后消失。重新通过 [EIagent.cmd](../EIagent.cmd) 打开即可体验，冷启动耗时尚未单独测量。
 - Codex `/init` 文档阅读要求无既有需求编号。[仓库钩子](../.codex/hooks.json)通过 [init-docs.mjs](../.codex/hooks/init-docs.mjs) 为原版初始化提示词补充通读开发交接、使用说明和首版需求的步骤。`node --test tests/codex-init.mjs` 与 `npm.cmd run check:deps` 已通过。下一步是在仓库根目录的 Codex CLI 中通过 `/hooks` 信任新增钩子，再运行 `/init` 进行交互验证。
 - UI-003、UI-004 的文件预览已通过上表的浏览器回归。目录按需读取使用模拟选择器验证，DOCX 使用含文本和表格的样本文档验证。下一步是在 Electron 中实测原生选目录、大目录加载耗时和实际论文的 DOCX 排版。
-- 用户提出考虑将 EI 会议写作技能接入工作台。已定位本机 `ei-writing-assistant:paper-mainline-review` 2.1.0 的 `SKILL.md`，目前仅完成主规则和接入点调研。可以从任务级技能选择、当前模式展示、请求构建处组合规则这三处着手，先确定是否需要支持文档交付。技能的五个模式为选题准备、写作、审核、文档和审核回复。选题确认顺序、审核默认只读以及完整论文默认四页约束都应保留。DOCX 生成与 Word 实测页数需要独立能力及验证。
+- EI 会议写作技能曾进行接入调研。已确认的开发方向以 DOC-001 至 DOC-003 为准，论文写作按作者自己的思路进行。
 - 写入授权修复无既有需求编号。[src/Providers.tsx](../src/Providers.tsx) 和 [src/toolAccess.ts](../src/toolAccess.ts) 在提交文件前复核授权，撤权时放弃暂存内容。[回归用例](../tests/write-approval.mjs) 已验证文件内容和后续请求的工具声明。下一步是在 Electron 中用原生选择器验证本地文件的覆盖和撤权。
 - 供应商测试使用模拟服务。接入新的真实供应商时，分别验证 `GET /models`、对话、思考等级和工具调用支持情况。
+
+
+## 文档预览
+
+2026 年 12 月 8 日修复 UI-003 的 Word 自动缩放。缺少纸张宽度的 DOCX 预览采用 Letter 页宽，文档提供的页宽优先。正文中的长中文段落和连续字符串可在页内折行。Electron 回归在旧版将无页宽长行样本缩到 7%，修复后验证页内折行、自动适宽和手动缩放。 `npm.cmd test` 与 `node tests/workspace.mjs` 均通过。用户截图对应的源文件未纳入回归。
+
+UI-003 和 UI-004 已更新。[DOCX 预览](../src/FilePreview.tsx)保留预览框原有的样式和资源策略，重新计算适宽比例，并在文档无法渲染时保留下载入口。[预览标签](../src/PreviewTabs.tsx)按栏宽显示当前及相邻标签，通过右端按钮访问全部已打开文件。关闭当前标签后切换到右侧相邻项，已经到末尾时切换到左侧。
+
+通过 npm.cmd test、npm.cmd run check:deps 和 node tests/workspace.mjs。Electron 回归覆盖带表格的 DOCX、含插图的真实论文样本、损坏文件、窄栏中的 12 个长文件名、拖动调整栏宽、列表切换和键盘交互。产物已重新构建，通过 [EIagent.cmd](../EIagent.cmd) 重开应用即可体验。
+
+
+## 工作空间记忆
+
+DATA-003 已实现。[桌面工作空间](../desktop/workspace.mjs)把最近一次确认选择的目录保存到本机应用数据。[文件栏](../src/main.tsx)启动时自动恢复目录，目录无法访问时提示重选。
+
+通过 npm.cmd test 和 npm.cmd run check:deps。Electron 回归模拟系统目录选择器返回值，验证了实际重启、切换目录、取消选择、空目录、移动目录后的提示，以及恢复后展开子目录和预览 Word 与图片。产物已重新构建，通过 [EIagent.cmd](../EIagent.cmd) 重开应用即可体验。

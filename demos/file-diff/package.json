@@ -1,0 +1,9 @@
+{
+  "name": "eiagent-file-diff-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "diff": "8.0.4",
+    "jszip": "3.10.2"
+  }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>多文件差异审阅</title>
+  </head>
+  <body>
+    <main class="review-workspace">
+      <header class="workspace-heading">
+        <h1>多文件差异审阅</h1>
+      </header>
+      <div class="review-layout">
+        <nav class="file-sidebar" aria-label="待审阅文件">
+          <h2>文件</h2>
+          <div id="file-list"></div>
+        </nav>
+        <div id="file-review">
+          <iframe id="word-review" title="docx-diff Word 审阅" hidden></iframe>
+        </div>
+      </div>
+    </main>
+    <template id="file-view">
+      <div class="workspace">
+        <div class="source">
+          <h2 class="file-name"></h2>
+          <p class="file-status" role="status">正在比较…</p>
+        </div>
+        <div class="panes">
+          <section class="pane" aria-label="差异审阅">
+            <h3 class="pane-title">差异审阅</h3>
+            <div class="review-content"></div>
+          </section>
+          <section class="pane" aria-label="审阅结果">
+            <h3 class="pane-title">审阅结果</h3>
+            <div class="review-result"></div>
+          </section>
+        </div>
+      </div>
+    </template>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

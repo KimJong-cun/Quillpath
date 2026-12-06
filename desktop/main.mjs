@@ -1,6 +1,7 @@
-﻿import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
+import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
 import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
+import {registerWorkspaceHandlers} from './workspace.mjs'
 
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
 const dist=fileURLToPath(new URL('../dist/',import.meta.url))
@@ -24,10 +25,14 @@ app.on('second-instance',()=>{
   win.focus()
 })
 const keyPrefix='EIagent:provider-key:'
-function checkKeyRequest(event,value){
+function checkSender(event){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame
-    ||event.senderFrame.url!=='eiagent://workspace/'||typeof value!=='string'||value.length>131072)
-    throw new Error('Invalid provider key request')
+    ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
+}
+registerWorkspaceHandlers(win,checkSender)
+function checkKeyRequest(event,value){
+  checkSender(event)
+  if(typeof value!=='string'||value.length>131072) throw new Error('Invalid provider key request')
   if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))
     throw new Error('OS key encryption is unavailable')
 }
