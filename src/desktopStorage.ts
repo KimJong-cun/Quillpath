@@ -1,16 +1,39 @@
-import type {Config} from './Providers'
+import type {Config, ToolCursor} from './Providers'
 import type {DesktopWorkspaceBridge} from './workspaceFiles'
 import type {DocumentDraft, DocumentSource} from './documents'
 import type {DesktopImageBridge} from './imageTools'
+import {interruptExecution, type ExecutionAttempt} from './execution'
 
 export type WordPdfResult = {pdf: Uint8Array<ArrayBuffer>} | {error: string}
+export type PdfWordProgress = {stage: 'prepare'} | {stage: 'save'}
+  | {stage: 'download', model: string, percent?: number}
+  | {stage: 'recognize', completed: number, total: number}
+export type WordCheckpoint = {
+  id: string, position: number, cursor: ToolCursor,
+  provider: {id: string, base: string, model: string},
+  workspace: string | null, basis: string,
+}
+export type RestoredWordApproval = {checkpoint: WordCheckpoint, decision: boolean | null}
 
 declare global {
   interface Window {
     eiagentDesktop?: {
       protectProviderKey(key: string): Promise<string>
       readProviderKey(encrypted: string): Promise<string>
+      codex: {
+        provider(): Promise<{name:string,base:string,model:string,responses:boolean,encryptedKey?:string}>
+        skills(): Promise<{id:number,name:string}[]>
+        skill(id:number): Promise<string>
+      }
       previewWordPdf(bytes: ArrayBuffer): Promise<WordPdfResult>
+      wordApproval: {
+        read(task: string): Promise<RestoredWordApproval | null>
+        save(task: string, checkpoint: WordCheckpoint): Promise<void>
+        decide(task: string, id: string, decision: boolean): Promise<boolean>
+        clear(task: string, id?: string): Promise<void>
+      }
+      convertPdfToWord(bytes: ArrayBuffer, name: string, onProgress: (progress: PdfWordProgress) => void):
+        Promise<{saved: true} | {canceled: true} | {error: string}>
       workspace: DesktopWorkspaceBridge
       images: DesktopImageBridge
     }
@@ -22,15 +45,19 @@ export type Message = {
   text: string
   user: boolean
   documentIteration?: boolean
+  documentSelection?: {proposalId: string, text: string, original: boolean}
   reviewedDocument?: ReviewedDocument
   reviewedDocuments?: ReviewedDocument[]
   attachments?: number[]
   pastedImages?: File[]
   images?: {workspace:string, path:string}[]
   stages?: string[]
+  executions?: ExecutionAttempt[]
   notice?: string
   working?: boolean
   failed?: boolean
+  wordApprovalId?: string
+  wordApprovalDone?: string
 }
 export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[], document?: DocumentDraft}
 
@@ -93,7 +120,12 @@ export async function openConversationStorage() {
       const tasks = state.tasks.map(task => ({
         ...task,
         messages: task.messages.map(message => {
-          if (message.working) return {...message, working: false, failed: true, notice: '应用关闭，回复已中断'}
+          if (message.working) {
+            const notice = '应用关闭，回复已中断'
+            return {...message, working: false, failed: true, notice,
+              executions: message.executions?.map(attempt => attempt.status === 'running'
+                ? interruptExecution(attempt, notice) : attempt)}
+          }
           if (message.failed === undefined && !message.user && message.stages?.length && message.notice && message.notice !== '回复完成') {
             return {...message, failed: true}
           }

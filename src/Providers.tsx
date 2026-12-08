@@ -1,9 +1,12 @@
-﻿import {useEffect,useId,useRef,useState} from 'react'
+﻿import {useEffect,useRef,useState} from 'react'
+import {Box,Plus,Server,X} from 'lucide-react'
+import {ProviderSkills,type ProviderSkill} from './ProviderSkills'
+import {toolFailureReason,type ToolExecution} from './execution'
 import {readReplyStream,type Progress} from './replyStream'
 import {definitions,executeTool,isDocumentTool,isWriteTool,labels,type Access,type ToolName} from './toolAccess'
 
 type Options={effort?:string,history?:number}
-type Profile={id:string,name:string,base:string,model:string,notes?:string,prompt?:string,models?:string[],contextWindows?:Record<string,number>,options?:Record<string,Options>,encryptedKey?:string}
+type Profile={id:string,name:string,base:string,model:string,notes?:string,prompt?:string,skills?:ProviderSkill[],models?:string[],contextWindows?:Record<string,number>,options?:Record<string,Options>,encryptedKey?:string}
 export type Config={profiles:Profile[],active:string}
 const empty:Config={profiles:[],active:''}
 const store='eiagent.providers.v1'
@@ -16,7 +19,9 @@ async function providerKey(profile:Profile){
   return sessionStorage.getItem(secret(profile.id))||''
 }
 function baseAddress(value:string){
-  const url=new URL(value.trim())
+  let url:URL
+  try{url=new URL(value.trim())}
+  catch{throw Error('请填写有效的 API 基础地址。')}
   const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
   if(!(url.protocol==='https:'||(local&&url.protocol==='http:'))||url.username||url.password||url.search||url.hash)throw Error('请填写 HTTPS 基础地址，本机服务也支持 HTTP。')
   return url.href.replace(/\/+$/,'')
@@ -30,8 +35,18 @@ function completion(base:string,key:string,body:object,signal:AbortSignal){
 }
 
 function backupProfile(profile:Profile) {
-  const {name,base,model,notes,prompt}=profile
-  return {name,base,model,notes,prompt}
+  const {name,base,model,notes,prompt,skills}=profile
+  return {name,base,model,notes,prompt,skills}
+}
+
+function validSkills(skills:unknown):skills is ProviderSkill[]{
+  if(!Array.isArray(skills))return false
+  const names=new Set<string>()
+  for(const skill of skills){
+    if(typeof skill?.name!=='string'||!skill.name.trim()||typeof skill.text!=='string'||!skill.text.trim()||names.has(skill.name))return false
+    names.add(skill.name)
+  }
+  return true
 }
 
 function parseBackup(text:string) {
@@ -41,11 +56,12 @@ function parseBackup(text:string) {
     if (!entry||typeof entry.name!=='string'||!entry.name.trim()||typeof entry.base!=='string'
       ||typeof entry.model!=='string'||!entry.model.trim()
       ||(entry.notes!==undefined&&typeof entry.notes!=='string')
-      ||(entry.prompt!==undefined&&typeof entry.prompt!=='string')) {
+      ||(entry.prompt!==undefined&&typeof entry.prompt!=='string')
+      ||(entry.skills!==undefined&&!validSkills(entry.skills))) {
       throw Error(`第 ${index+1} 项供应商配置不完整。`)
     }
     return {name:entry.name.trim(),base:baseAddress(entry.base),model:entry.model.trim(),
-      notes:entry.notes,prompt:entry.prompt}
+      notes:entry.notes,prompt:entry.prompt,skills:entry.skills}
   }) as Omit<Profile,'id'>[]
 }
 function isContextWindow(value:unknown):value is number{
@@ -58,7 +74,6 @@ function modelContextWindow(profile:Profile){
 }
 
 export function ModelControls({profile,change}:{profile:Profile,change:(p:Profile)=>void}){
-  const modelId=useId()
   const contextWindow=modelContextWindow(profile)
   const options=profile.options?.[profile.model]||{}
   function update(patch:Options){
@@ -66,18 +81,16 @@ export function ModelControls({profile,change}:{profile:Profile,change:(p:Profil
   }
   return <div className="modelControls">
     <div className="modelChoice">
-      <div className="modelCaption">
-        <label htmlFor={modelId}>模型</label>
-        {contextWindow&&<output aria-label="模型上下文窗口" title="模型上下文窗口">{contextWindow}</output>}
-      </div>
-      <select id={modelId} aria-label="聊天模型" value={profile.model} onChange={e=>change({...profile,model:e.target.value})}>
-        {[...new Set([profile.model,...profile.models||[]])].map(id=><option key={id}>{id}</option>)}
+      <select aria-label="聊天模型" title="聊天模型" value={profile.model} onChange={e=>change({...profile,model:e.target.value})}>
+        {!profile.model&&<option value="" disabled>选择模型</option>}
+        {[...new Set([profile.model,...profile.models||[]])].filter(Boolean).map(id=><option key={id}>{id}</option>)}
       </select>
+      {contextWindow&&<output aria-label="模型上下文窗口" title="模型上下文窗口">{contextWindow}</output>}
     </div>
-    <label>思考等级<select aria-label="思考等级" value={options.effort||''} onChange={e=>update({effort:e.target.value})}>
-      <option value="">模型默认</option>{['none','minimal','low','medium','high','xhigh','max'].map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>历史上下文（字符）<input type="number" min="0" step="1" placeholder="不限" value={options.history??''}
-      onChange={e=>{const n=e.target.valueAsNumber;if(!e.target.value)update({history:undefined});else if(Number.isSafeInteger(n)&&n>=0)update({history:n})}}/></label>
+    <select title="思考等级（留空使用模型默认值）" aria-label="思考等级" value={options.effort||''} onChange={e=>update({effort:e.target.value})}>
+      <option value="">思考等级</option>{['none','minimal','low','medium','high','xhigh','max'].map(v=><option key={v}>{v}</option>)}</select>
+    <input aria-label="历史上下文（字符）" title="历史上下文（字符），留空表示不限" type="number" min="0" step="1" placeholder="历史上下文（字符）" value={options.history??''}
+      onChange={e=>{const n=e.target.valueAsNumber;if(!e.target.value)update({history:undefined});else if(Number.isSafeInteger(n)&&n>=0)update({history:n})}}/>
   </div>
 }
 export function persistConfig(config:Config){localStorage.setItem(store,JSON.stringify(config))}
@@ -89,6 +102,12 @@ export function readConfig():Config{
   return empty
 }
 type ConversationMessage={role:'user'|'assistant',content:string,pastedImages?:File[]}
+type ToolCall={id:string,function:{name:string,arguments:string}}
+export type ToolCursor={history:unknown[],round:number,calls:ToolCall[],index:number,
+  observedSource?:NonNullable<Access['document']>['observedSource']}
+type WordApproval={cursor?:ToolCursor,
+  approve:(cursor:ToolCursor,args:Record<string,unknown>,current:Access)=>Promise<boolean|undefined>,
+  settled:()=>void}
 
 function imageDataUrl(file:File):Promise<string>{
   return new Promise((resolve,reject)=>{
@@ -107,10 +126,13 @@ async function completionMessage({role,content,pastedImages}:ConversationMessage
   return {role,content:[...(content?[{type:'text',text:content}]:[]),...images]}
 }
 
-export async function requestReply(profile:Profile,messages:ConversationMessage[],signal:AbortSignal,progress:Progress,access:()=>Access,ask:(name:ToolName,args:Record<string,unknown>,current:Access,signal:AbortSignal)=>Promise<boolean>){
+export async function requestReply(profile:Profile,messages:ConversationMessage[],signal:AbortSignal,progress:Progress,
+  access:()=>Access,ask:(name:ToolName,args:Record<string,unknown>,current:Access,signal:AbortSignal)=>Promise<boolean>,
+  onTool:(tool:ToolExecution)=>void,wordApproval?:WordApproval){
   const key=await providerKey(profile)
   if(!key)throw new Error('请在设置中重新输入此供应商的 API 密钥。')
   const options=profile.options?.[profile.model]
+  const resume=wordApproval?.cursor
   if(options?.history!==undefined){
     let remaining=options.history
     let start=messages.length-1
@@ -124,53 +146,92 @@ export async function requestReply(profile:Profile,messages:ConversationMessage[
     }
     messages=messages.slice(start)
   }
-  const history:unknown[]=profile.prompt?.trim()?[{role:'system',content:profile.prompt.trim()}]:[]
-  for(const message of messages){
+  const instructions=[profile.prompt,...(profile.skills??[]).map(skill=>skill.text)]
+    .map(text=>text?.trim()).filter(Boolean)
+  const history:unknown[]=resume?.history??(instructions.length?[{role:'system',content:[...new Set(instructions)].join('\n\n')}]:[])
+  for(const message of resume?[]:messages){
     signal.throwIfAborted()
     history.push(await completionMessage(message))
   }
-  for(let round=0;round<8;round++){
-  const tools=definitions(access())
-  const res=await completion(profile.base,key,{
-    stream:!tools.length,tools:tools.length?tools:undefined,model:profile.model,reasoning_effort:options?.effort||undefined,messages:history,
-  },AbortSignal.any([signal,AbortSignal.timeout(90000)]))
-  if(!res.ok)throw new Error('供应商返回 HTTP '+res.status+'，请检查地址、密钥和模型。')
-  if(res.headers.get('content-type')?.includes('text/event-stream'))return readReplyStream(res,progress)
-  const message=(await res.json()).choices?.[0]?.message
-  if(message?.tool_calls?.length){
-    if(message.tool_calls.length>16)throw Error('单次工具调用过多')
-    history.push(message)
-    for(const call of message.tool_calls){
+  for(let round=resume?.round??0;round<8;round++){
+    const restored=resume?.round===round?resume:undefined
+    let calls:ToolCall[]
+    if(restored){
+      calls=restored.calls
+      const document=access().document
+      if(document)document.observedSource=restored.observedSource
+    }else{
       signal.throwIfAborted()
+      progress('等待模型响应')
+      const tools=definitions(access())
+      const res=await completion(profile.base,key,{
+        stream:!tools.length,tools:tools.length?tools:undefined,model:profile.model,reasoning_effort:options?.effort||undefined,messages:history,
+      },AbortSignal.any([signal,AbortSignal.timeout(90000)]))
+      if(!res.ok)throw new Error('供应商返回 HTTP '+res.status+'，请检查地址、密钥和模型。')
+      if(res.headers.get('content-type')?.includes('text/event-stream'))return readReplyStream(res,progress)
+      const message=(await res.json()).choices?.[0]?.message
+      if(!message?.tool_calls?.length){
+        const text=message?.content
+        if(typeof text!=='string'||!text.trim())throw new Error('供应商返回了无法读取的回复。')
+        return text
+      }
+      calls=message.tool_calls
+      if(calls.length>16)throw Error('单次工具调用过多')
+      history.push(message)
+    }
+    for(let index=restored?.index??0;index<calls.length;index++){
+      signal.throwIfAborted()
+      const call=calls[index]
       const name=call.function.name as ToolName
+      const knownName=Object.hasOwn(labels,name)?name:undefined
+      const startedAt=Date.now()
+      function record(status:ToolExecution['status'],reason?:string){
+        onTool({id:`${round}:${index}`,name:knownName,status,startedAt,reason,
+          finishedAt:status==='waiting'||status==='running'?undefined:Date.now()})
+      }
       let content:string
       try{
         const current=access()
         if(!current.allowed.includes(name))throw Error('工具未授权')
         const args=JSON.parse(call.function.arguments)
+        if(!args||typeof args!=='object'||Array.isArray(args))throw Error('工具参数必须是 JSON 对象')
         const draft=current.document?.read()
-        if(current.mode==='询问我'||(current.mode==='AI 自行决定'&&isWriteTool(name))){
+        if(restored?.index===index||current.mode==='询问我'||(current.mode==='AI 自行决定'&&isWriteTool(name))){
+          record('waiting')
           progress('等待确认 · '+labels[name])
-          if(!await ask(name,args,current,signal))throw Error('用户拒绝此次调用')
+          const durable=name==='write_document'?await wordApproval?.approve({history,calls,index,round,
+            observedSource:current.document?.observedSource},args,current):undefined
+          const approved=durable??await ask(name,args,current,signal)
           signal.throwIfAborted()
           if(current!==access())throw Error('权限或工作区已更改，请重新请求')
+          if(!approved){
+            content='用户拒绝此次调用'
+            record('rejected',content)
+            history.push({role:'tool',tool_call_id:call.id,content})
+            continue
+          }
           if(isDocumentTool(name)&&draft!==current.document?.read())throw Error('工作稿已更改，请重新请求')
         }
-        progress(labels[name])
+        record('running')
+        progress('执行中 · '+labels[name])
         content=await executeTool(name,args,current,()=>{
           signal.throwIfAborted()
           if(current!==access())throw Error('工具权限已撤回')
         },signal)
         if((name==='list_files'||name==='read_text')&&access().workspace!==current.workspace)throw Error('工作区已更改，请重新请求')
         if(!isWriteTool(name)&&!access().allowed.includes(name))throw Error('工具权限已撤回')
-      }catch(e){content=e instanceof Error?e.message:'工具调用失败'}
+        record('succeeded')
+      }catch(e){
+        if(signal.aborted){
+          record('interrupted','已停止生成')
+          throw e
+        }
+        record('failed',toolFailureReason(e))
+        content=e instanceof Error?e.message:'工具调用失败'
+      }
+      finally{if(name==='write_document')wordApproval?.settled()}
       history.push({role:'tool',tool_call_id:call.id,content})
     }
-    continue
-  }
-  const text=message?.content
-  if(typeof text!=='string'||!text.trim())throw new Error('供应商返回了无法读取的回复。')
-  return text
   }
   throw Error('本轮工具调用已达上限')
 }
@@ -180,13 +241,26 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
   const backupInput=useRef<HTMLInputElement>(null)
   const [p,setP]=useState(config.profiles.find(x=>x.id===config.active)||blank())
   const [key,setKey]=useState(''),[error,setError]=useState('')
+  const [importedKey,setImportedKey]=useState<string>()
+  const [page,setPage]=useState<'provider'|'skills'>('provider')
+  const codex=window.eiagentDesktop?.codex
   const [loadingKey,setLoadingKey]=useState(Boolean(p.id)),[saving,setSaving]=useState(false)
   const [loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[saveNotice,setSaveNotice]=useState('')
+  async function codexAction(action:()=>Promise<void>){
+    setLoading(true);setError('');setNotice('')
+    try{await action()}
+    catch(cause){setError(cause instanceof Error?cause.message:'读取本机 Codex 配置失败。')}
+    finally{setLoading(false)}
+  }
+  async function formKey(){
+    return key.trim()||(importedKey?providerKey({...p,encryptedKey:importedKey}):'')
+  }
   async function testConversation() {
     setLoading(true);setError('');setNotice('')
     try {
-      if (!key.trim()||!p.model.trim()) throw Error('请填写模型 ID 和 API 密钥。')
-      const response=await completion(baseAddress(p.base),key.trim(),{
+      const credential=await formKey()
+      if (!credential||!p.model.trim()) throw Error('请填写模型 ID 和 API 密钥。')
+      const response=await completion(baseAddress(p.base),credential,{
         model:p.model.trim(),stream:false,messages:[{role:'user',content:'请只回复 OK。'}],
       },AbortSignal.timeout(20000))
       if (!response.ok) {
@@ -235,8 +309,9 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
   async function loadModels(){
     setLoading(true);setError('');setNotice('')
     try{
-      if(!key.trim())throw Error('请先填写 API 密钥')
-      const res=await fetch(baseAddress(p.base)+'/models',{headers:{Authorization:'Bearer '+key.trim()},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)})
+      const credential=await formKey()
+      if(!credential)throw Error('请先填写 API 密钥')
+      const res=await fetch(baseAddress(p.base)+'/models',{headers:{Authorization:'Bearer '+credential},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)})
       if(!res.ok)throw Error('模型列表请求失败，HTTP '+res.status)
       const {data}=await res.json()
       if(!Array.isArray(data))throw Error('供应商返回的模型列表格式无法识别')
@@ -268,7 +343,7 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
   function choose(id:string){
     const selected=config.profiles.find(x=>x.id===id)||blank()
     if(selected.id!==p.id||!selected.id){setKey('');setLoadingKey(Boolean(selected.id))}
-    setP(selected);setError('');setNotice('');setSaveNotice('')
+    setP(selected);setImportedKey(undefined);setError('');setNotice('');setSaveNotice('')
   }
   async function commit(buildConfig:()=>Promise<Config>, keepOpen=false){
     setSaving(true);setError('');setSaveNotice('')
@@ -278,6 +353,7 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
       if (keepOpen) {
         const saved=next.profiles.find(profile=>profile.id===next.active)
         if (saved) setP(saved)
+        setImportedKey(undefined)
         setSaveNotice('供应商已保存并启用')
       } else close()
     }catch(e){setError(e instanceof Error?e.message:'保存失败')}
@@ -285,42 +361,62 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
   }
   function submit(){
     return commit(async ()=>{
+      if(!p.name.trim()||!p.base.trim()||!p.model.trim()||(!key.trim()&&!importedKey))throw Error('请在「模型供应商」中填写名称、API 地址、模型与密钥。')
       const item={...p,id:p.id||crypto.randomUUID(),name:p.name.trim(),model:p.model.trim(),base:baseAddress(p.base)}
-      if(!item.name||!item.model||!key.trim())throw Error('请完整填写供应商、模型与密钥。')
       if(window.eiagentDesktop){
-        try{item.encryptedKey=await window.eiagentDesktop.protectProviderKey(key.trim())}
+        try{item.encryptedKey=importedKey??await window.eiagentDesktop.protectProviderKey(key.trim())}
         catch{throw Error('无法通过系统加密保存 API 密钥。')}
       }else sessionStorage.setItem(secret(item.id),key.trim())
       return {active:item.id,profiles:[...config.profiles.filter(x=>x.id!==item.id),item]}
     }, !p.id && Boolean(window.eiagentDesktop))
   }
-  return <dialog className="providers" ref={dialog} onCancel={e=>{if(saving)e.preventDefault();else close()}} aria-label="供应商设置"><form onSubmit={e=>{e.preventDefault();if(!saving)void submit()}}>
-    <div className="settingsHead"><h2>供应商设置</h2><button type="button" onClick={close} disabled={saving} aria-label="关闭设置">×</button></div>
-    <fieldset disabled={loading||loadingKey||saving}><div className="providerGrid"><nav aria-label="已保存的供应商">
-      <button type="button" onClick={()=>choose('')}>＋ 添加供应商</button>
-      {config.profiles.map(x=><button type="button" key={x.id} aria-pressed={p.id===x.id} onClick={()=>choose(x.id)}>
-        <strong>{x.name}</strong>{x.id===config.active&&<small>当前启用</small>}<span>{x.notes||x.model}</span>
-      </button>)}
-    </nav><section>
-    {!p.id&&<div className="presets"><small>从预设填写</small>{[
-      {name:'OpenAI',base:'https://api.openai.com/v1'},
-      {name:'本机 Ollama',base:'http://localhost:11434/v1'}
-    ].map(preset=><button type="button" key={preset.name} onClick={()=>{setP({...p,...preset,model:'',models:[],contextWindows:undefined,options:{}});setNotice('');setKey(preset.name==='本机 Ollama'?'ollama':'')}}>{preset.name}</button>)}</div>}
-    <label>供应商名称<input required value={p.name} onChange={e=>setP({...p,name:e.target.value})}/></label>
-    <label>API 基础地址<input required type="url" placeholder="https://api.openai.com/v1" value={p.base} onChange={e=>{setP({...p,base:e.target.value,models:[],contextWindows:undefined});setKey('');setNotice('')}}/></label>
-    {!!p.models?.length&&<label>已加载的模型<select value={p.models.includes(p.model)?p.model:''} onChange={e=>setP({...p,model:e.target.value})}>
-      {!p.models.includes(p.model)&&<option value="" disabled>请选择模型</option>}
-      {p.models.map(id=><option key={id} value={id}>{id}</option>)}
-    </select></label>}
-    <label>模型 ID<input required placeholder="可手动输入模型名称" value={p.model} onChange={e=>setP({...p,model:e.target.value})}/></label>
-    <label>模型上下文窗口<output aria-label="模型上下文窗口">{modelContextWindow(p)??'未知'}</output></label>
-    <label>API 密钥<input required type="password" autoComplete="off" value={key} onChange={e=>setKey(e.target.value)}/></label>
-    <button type="button" onClick={loadModels}>获取模型</button>
-    <button type="button" onClick={testConversation}>测试对话</button>
-    <small role="status">{loading?'正在请求…':notice}</small>
-    <label>配置备注<input value={p.notes||''} placeholder="例如：论文写作专用" onChange={e=>setP({...p,notes:e.target.value})}/></label>
-    <label>系统提示词<textarea rows={3} value={p.prompt||''} placeholder="设置使用此配置时的回答语言、风格或任务要求" onChange={e=>setP({...p,prompt:e.target.value})}/></label>
-    <small>使用 OpenAI 兼容的 Chat Completions 接口。{window.eiagentDesktop?'API 密钥由系统加密保存在本机。':'密钥仅保存在当前标签页会话中。'}</small></section></div>
+  return <dialog className="providers providerSettings" ref={dialog} onCancel={e=>{if(saving)e.preventDefault();else close()}} aria-label="供应商设置"><form noValidate={page==='skills'} onSubmit={e=>{e.preventDefault();if(!loading&&!loadingKey&&!saving)void submit()}}>
+    <div className="settingsHead"><h2>设置</h2><button type="button" onClick={close} disabled={saving} aria-label="关闭设置"><X/></button></div>
+    <fieldset disabled={loading||loadingKey||saving}><div className="providerGrid">
+      <div className="settingsSidebar">
+        <nav className="settingsSections" aria-label="设置栏目">
+          <button type="button" aria-current={page==='provider'?'page':undefined} onClick={()=>setPage('provider')}><Server/>模型供应商</button>
+          {codex&&<button type="button" aria-current={page==='skills'?'page':undefined} onClick={()=>setPage('skills')}><Box/>Skills</button>}
+        </nav>
+        <nav className="providerProfiles" aria-label="已保存的供应商">
+          <button type="button" onClick={()=>{choose('');setPage('provider')}}><Plus/>添加供应商</button>
+          {config.profiles.map(x=><button type="button" key={x.id} aria-pressed={p.id===x.id} onClick={()=>{if(p.id!==x.id)choose(x.id)}}>
+            <strong>{x.name}</strong>
+            <span>{[x.id===config.active?'当前启用':'',x.notes||x.model].filter(Boolean).join(' · ')}</span>
+          </button>)}
+        </nav>
+      </div>
+      <section className="providerForm" hidden={page!=='provider'} aria-labelledby="provider-form-title">
+        <h3 id="provider-form-title">模型供应商</h3>
+        {!p.id&&<div className="presets"><small>从预设填写</small>{[
+          {name:'OpenAI',base:'https://api.openai.com/v1'},
+          {name:'本机 Ollama',base:'http://localhost:11434/v1'}
+        ].map(preset=><button type="button" key={preset.name} onClick={()=>{setP({...p,...preset,model:'',models:[],contextWindows:undefined,options:{}});setNotice('');setImportedKey(undefined);setKey(preset.name==='本机 Ollama'?'ollama':'')}}>{preset.name}</button>)}</div>}
+        {codex&&<button type="button" onClick={()=>void codexAction(async ()=>{
+          const {name,base,model,encryptedKey,responses}=await codex.provider()
+          setP({...blank(),name,base,model})
+          setKey('');setImportedKey(encryptedKey);setSaveNotice('')
+          setNotice((encryptedKey?'已识别本机 API 密钥。':'未找到可复用的 API 密钥，请手动填写。')+
+            (responses?' 请用「测试对话」确认供应商也支持 EIagent 的 Chat Completions 接口。':''))
+        })}>导入本机 Codex 供应商</button>}
+        <label>供应商名称<input required value={p.name} onChange={e=>setP({...p,name:e.target.value})}/></label>
+        <label>API 基础地址<input required type="url" placeholder="https://api.openai.com/v1" value={p.base} onChange={e=>{setP({...p,base:e.target.value,models:[],contextWindows:undefined});setKey('');setImportedKey(undefined);setNotice('')}}/></label>
+        {!!p.models?.length&&<label>已加载的模型<select value={p.models.includes(p.model)?p.model:''} onChange={e=>setP({...p,model:e.target.value})}>
+          {!p.models.includes(p.model)&&<option value="" disabled>请选择模型</option>}
+          {p.models.map(id=><option key={id} value={id}>{id}</option>)}
+        </select></label>}
+        <label>模型 ID<input required placeholder="可手动输入模型名称" value={p.model} onChange={e=>setP({...p,model:e.target.value})}/></label>
+        <label>模型上下文窗口<output aria-label="模型上下文窗口">{modelContextWindow(p)??'未知'}</output></label>
+        <label>API 密钥<input required={!importedKey} type="password" autoComplete="off" placeholder={importedKey?'已识别本机 API 密钥':undefined} value={key} onChange={e=>{setKey(e.target.value);setImportedKey(undefined)}}/></label>
+        <button type="button" onClick={loadModels}>获取模型</button>
+        <button type="button" onClick={testConversation}>测试对话</button>
+        <small role="status">{loading?'正在请求…':notice}</small>
+        <label>配置备注<input value={p.notes||''} placeholder="例如：论文写作专用" onChange={e=>setP({...p,notes:e.target.value})}/></label>
+        <label>系统提示词<textarea rows={3} value={p.prompt||''} placeholder="设置使用此配置时的回答语言、风格或任务要求" onChange={e=>setP({...p,prompt:e.target.value})}/></label>
+        <small>使用 OpenAI 兼容的 Chat Completions 接口。{window.eiagentDesktop?'API 密钥由系统加密保存在本机。':'密钥仅保存在当前标签页会话中。'}</small>
+      </section>
+      {codex&&page==='skills'&&<ProviderSkills bridge={codex} key={p.id} provider={p.name} enabled={p.skills??[]} onChange={skills=>{setP(profile=>({...profile,skills}));setSaveNotice('')}}/>}
+    </div>
     {error&&<p role="alert">{error}</p>}
     {saveNotice&&<div className="providerSaved" role="status">{saveNotice}</div>}
     <footer>
@@ -331,7 +427,7 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
           if (file) void importBackup(file)
         }}/>
         <button type="button" onClick={()=>backupInput.current?.click()}>导入配置</button>
-        <button type="button" onClick={exportBackup} disabled={!config.profiles.length} title="导出地址、模型、备注和系统提示词">导出配置</button>
+        <button type="button" onClick={exportBackup} disabled={!config.profiles.length}>导出配置</button>
       </>}
       <button type="button" onClick={()=>commit(async ()=>({...config,active:''}))}>使用示例模式</button>
       <button className="new">{saving?'正在保存…':'保存并启用'}</button>

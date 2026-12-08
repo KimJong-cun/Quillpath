@@ -7,19 +7,28 @@ import {WordPagination} from './WordPagination'
 type ReviewProps = {
   proposal: NonNullable<DocumentDraft['proposal']>,
   decide: (apply: boolean, reviewed?: File) => void,
+  revise: (proposal: NonNullable<DocumentDraft['proposal']>, text: string, instruction: string, original: boolean) => void,
 }
 
 export function DocumentReview(props: ReviewProps) {
   return /\.docx$/i.test(props.proposal.after.name) ? <WordReview {...props}/> : <TextReview {...props}/>
 }
 
-function WordReview({proposal, decide}: ReviewProps) {
+function WordReview({proposal, decide, revise}: ReviewProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [pagination, setPagination] = useState<{result: File, original: boolean}>()
   useEffect(() => {
     function receive(event: MessageEvent) {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return
       const {type, apply, file} = event.data ?? {}
+      if(type === 'eiagent-word-revise'){
+        const {text,instruction,original}=event.data
+        if(proposal.id&&typeof original==='boolean'&&typeof text==='string'&&text.trim()&&text.length<=8192&&!/[\t\r\n]/.test(text)
+          &&typeof instruction==='string'&&instruction.trim()&&instruction.length<=2000){
+          revise(proposal,text,instruction.trim(),original)
+        }
+        return
+      }
       if (type === 'eiagent-word-pagination' && file instanceof File && file.name === proposal.after.name) {
         setPagination({result: file, original: false})
       }
@@ -29,13 +38,15 @@ function WordReview({proposal, decide}: ReviewProps) {
     }
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
-  }, [proposal, decide])
+  }, [proposal, decide, revise])
   return <div className="documentReview">
     <iframe ref={frame} className="wordReview" title="docx-diff Word 审阅" hidden={Boolean(pagination)}
     src="/word-review/index.html" sandbox="allow-scripts allow-same-origin allow-downloads"
     onLoad={event => event.currentTarget.contentWindow?.postMessage({
       type: 'eiagent-word-review', before: proposal.before, after: proposal.after,
       canPaginate: Boolean(window.eiagentDesktop),
+      canRevise: Boolean(proposal.id),
+      appearance: document.documentElement.dataset.theme === 'warm' ? 'warm' : 'light',
     }, window.location.origin)}/>
     {pagination && <>
       <div className="readerTools fileTools">

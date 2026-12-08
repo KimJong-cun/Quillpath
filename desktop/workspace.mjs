@@ -5,6 +5,7 @@ import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile}
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {initializeWorkspace} from './init-workspace.mjs'
+import {codingSession} from './coding.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 
 const agentReadLimit = 32 * 1024 * 1024
@@ -34,6 +35,19 @@ async function readBoundedFile(target) {
 export function registerWorkspaceHandlers(window, checkSender) {
   const record = path.join(app.getPath('userData'), 'last-workspace.json')
   const roots = new Map()
+  const coding = codingSession()
+  window.once('closed', () => {void coding.close().catch(console.error)})
+  ipcMain.handle('workspace:code',async (event,id,name,args)=>{
+    checkSender(event)
+    const root = await resolveEntry(id,[])
+    switch (name) {
+      case 'write_file': return coding.write(root,args.path,args.text)
+      case 'run_program': return coding.run(root,args.program,args.args ?? [])
+      case 'process_status': return coding.status(root,args.id)
+      case 'stop_program': return coding.stop(root,args.id)
+      default: throw Error('未知代码工具')
+    }
+  })
   let picking = false
   let stopWatching = () => {}
   window.once('closed', () => stopWatching())

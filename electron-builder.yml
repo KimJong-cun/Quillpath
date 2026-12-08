@@ -1,0 +1,19 @@
+appId: com.eiagent.desktop
+productName: EIagent
+asar: false
+directories:
+  output: release
+files:
+  - dist/**/*
+  - desktop/**/*
+  - demos/file-diff/word-pdf.mjs
+  - demos/file-diff/word-pdf.vbs
+win:
+  target: nsis
+  artifactName: EIagent-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages:
+    - zh_CN
+    - en_US

@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {_electron} from 'playwright'
 import {expect} from 'playwright/test'
 import JSZip from 'jszip'
 
 const data = await mkdtemp(join(tmpdir(), 'eiagent-documents-test-'))
-const launch = () => _electron.launch({args: ['desktop/main.mjs', '--user-data-dir=' + data], timeout: 20_000})
+const packagedExecutable = process.env.EIAGENT_TEST_EXECUTABLE
+const launch = () => _electron.launch({
+  ...(packagedExecutable ? {executablePath: resolve(packagedExecutable)} : {}),
+  args: [...(packagedExecutable ? [] : ['desktop/main.mjs']), '--user-data-dir=' + data],
+  timeout: 20_000,
+})
 let app
 try {
   app = await launch()
@@ -75,6 +80,35 @@ try {
       const reviewFrame = iteration.locator('iframe[title="docx-diff Word 审阅"]')
       const originalSize = await iteration.boundingBox()
       const originalFrame = await reviewFrame.boundingBox()
+      const divider = frame.getByRole('separator', {name: '调整原稿和改良稿宽度'})
+      const changesDivider = frame.getByRole('separator', {name: '调整改动列表宽度'})
+      const changesPanel = frame.getByRole('complementary', {name: '改动列表'})
+      const changesWidth = (await changesPanel.boundingBox()).width
+      const changesGrip = await changesDivider.boundingBox()
+      await page.mouse.move(changesGrip.x + changesGrip.width / 2, changesGrip.y + 32)
+      await page.mouse.down()
+      await page.mouse.move(changesGrip.x - 70, changesGrip.y + 32, {steps: 5})
+      await page.mouse.up()
+      assert.ok((await changesPanel.boundingBox()).width > changesWidth)
+      await changesDivider.dblclick()
+      assert.equal((await changesPanel.boundingBox()).width, changesWidth)
+      const originalPane = frame.getByRole('region', {name: '原稿', exact: true})
+      const revisedPane = frame.getByRole('region', {name: 'AI 改良稿', exact: true})
+      const leftWidth = (await originalPane.boundingBox()).width
+      const rightWidth = (await revisedPane.boundingBox()).width
+      const split = await divider.boundingBox()
+      await page.mouse.move(split.x + split.width / 2, split.y + 32)
+      await page.mouse.down()
+      await page.mouse.move(split.x + split.width / 2 + 95, split.y + 32, {steps: 5})
+      await page.mouse.up()
+      assert.ok((await originalPane.boundingBox()).width > leftWidth)
+      assert.ok((await revisedPane.boundingBox()).width < rightWidth)
+      await divider.press('Home')
+      await expect(divider).toHaveAttribute('aria-valuenow', '25')
+      await divider.press('ArrowRight')
+      await expect(divider).toHaveAttribute('aria-valuenow', '30')
+      await divider.dblclick()
+      await expect(divider).toHaveAttribute('aria-valuenow', '50')
       async function dragResize(dx, dy) {
         const grip = await resize.boundingBox()
         const x = grip.x + grip.width / 2
@@ -95,6 +129,14 @@ try {
       const viewport = await page.evaluate(() => ({width: innerWidth, height: innerHeight}))
       assert.ok(larger.x >= 0 && larger.x + larger.width <= viewport.width)
       assert.ok(larger.y >= 0 && larger.y + larger.height <= viewport.height)
+      await resize.dblclick()
+      assert.deepEqual(await iteration.boundingBox(), originalSize)
+      await iteration.getByRole('button', {name: '最大化文档窗口'}).click()
+      const maximized = await iteration.boundingBox()
+      assert.equal(maximized.width, viewport.width - 24)
+      assert.equal(maximized.height, viewport.height - 24)
+      await iteration.getByRole('button', {name: '恢复文档窗口'}).click()
+      assert.deepEqual(await iteration.boundingBox(), originalSize)
       await expect(frame.getByRole('button', {name: '全部接受', exact: true})).toBeVisible()
       await expect(frame.getByTestId('changes-totals')).toContainText('待审阅')
       await expect(frame.getByRole('region', {name: 'AI 改良稿', exact: true})).toContainText(text)
@@ -126,14 +168,16 @@ try {
   await permission.selectOption('询问我')
   await page.getByRole('button', {name: '文档迭代', exact: true}).click()
   await expect(page.locator('dialog:modal')).toHaveAccessibleName('文档迭代')
-  await iteration.getByLabel('文档修改要求').fill('新建笔记.md')
-  await iteration.getByRole('button', {name: '提交文档要求'}).click()
-  await iteration.getByRole('button', {name: '允许这一次'}).click()
-  await expect(iteration.getByRole('region', {name: '差异审阅'})).toContainText('初稿')
-  await expect.poll(() => toolResult).toMatch(/待审阅/)
-  await iteration.press('Escape')
+  await expect(iteration.getByRole('textbox')).toHaveCount(0)
+  await expect(iteration.getByRole('button', {name: '提交文档要求'})).toHaveCount(0)
+  await iteration.getByRole('button', {name: '返回任务对话'}).click()
   await expect(iteration).toHaveCount(0)
   await expect(editor).toHaveValue('保留普通聊天草稿')
+  await expect(editor).toBeFocused()
+  await editor.fill('新建笔记.md')
+  await send.click()
+  await page.getByRole('button', {name: '允许这一次'}).click()
+  await expect.poll(() => toolResult).toMatch(/待审阅/)
   const markdownReview = reviewButton(replies.last())
   await expect(markdownReview).toContainText('笔记.md')
   await expect(markdownReview).toContainText('待审阅')
@@ -198,6 +242,12 @@ try {
   },workspace)
   await page.getByRole('button',{name:'更改工作空间'}).click()
   await page.getByRole('button',{name:'测试工作区',exact:true}).waitFor()
+  const script='scripts/example.py'
+  assert.equal(JSON.parse(await run('write_file',{path:script,text:'print("workspace code")'})).path,script)
+  const execution=JSON.parse(await run('run_program',{program:process.platform==='win32'?'py':'python3',args:[script]}))
+  const result=execution.running?JSON.parse(await run('process_status',{id:execution.id})):execution
+  assert.equal(result.exitCode,0)
+  assert.match(result.output,/workspace code/)
   assert.deepEqual(JSON.parse(await run('list_files',{contains:'.UNKNOWN'})),['项目说明.unknown'])
   assert.equal(JSON.parse(await run('read_text',{path:'项目说明.unknown'})).text,'工作区内的文本')
   assert.match(await run('read_text',{path:'不是文本.data'}),/二进制数据/)
@@ -423,8 +473,14 @@ try {
     {paragraph:1, text:newParagraph},
     {paragraph:2, text:'表格更新'},
   ]}), /待审阅/)
+  await page.getByRole('button',{name:'布局',exact:true}).click()
+  await page.getByRole('radio',{name:'暖色',exact:true}).check()
+  await page.getByRole('button',{name:'布局',exact:true}).click()
   await reviewButton().click()
   const groupedReview = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
+  await expect(groupedReview.locator('.app-header')).toHaveCSS('backdrop-filter','none')
+  await expect(groupedReview.locator('.theme-toggle')).toHaveCount(0)
+  await expect(groupedReview.locator('html')).toHaveAttribute('data-theme','warm')
   const groupedCards = groupedReview.getByTestId('changes-list').getByTestId('change-card')
   await expect(groupedCards).toHaveCount(2, {timeout:45_000})
   const paragraphCard = groupedCards.filter({hasText:'Alpha'})
@@ -432,7 +488,7 @@ try {
   const editedPanel = groupedReview.getByRole('region', {name:'AI 改良稿', exact:true})
   assert.equal(await paragraphCard.locator('.change-card__removed').textContent(), 'Alpha\nBravo\nCharlie')
   assert.equal(await paragraphCard.locator('.change-card__added').textContent(), 'Delta\nEcho\nFoxtrot')
-  const yellow = 'rgb(255, 237, 155)'
+  const yellow = 'rgb(232, 219, 171)'
   await expect(paragraphCard.locator('.change-card__added')).toHaveCSS('background-color', yellow)
   const editedText = editedPanel.locator('.doc ins').filter({hasText:'Foxtrot'})
   await expect(editedText).toHaveCSS('background-color', yellow)
@@ -464,6 +520,51 @@ try {
   const groupedResult = JSON.parse(await run('read_document', {})).paragraphs
   assert.equal(groupedResult[0].text, oldParagraph)
   assert.equal(groupedResult[1].text, '表格更新')
+
+  assert.match(await run('write_document', {text:'用于选区修改的文字，保留这句'}), /待审阅/)
+  const selectionReview = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
+  const selectionPanel = selectionReview.getByTestId('panel-resolved')
+  async function submitSelection(){
+    await reviewButton().click()
+    await selectionPanel.getByText('用于选区修改的文字，保留这句', {exact:true}).evaluate(element => {
+      element.scrollIntoView({block:'center'})
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()
+      window.getSelection().setBaseAndExtent(node, 0, node, '用于选区修改的文字，'.length)
+    })
+    await selectionReview.getByRole('button', {name:'让 AI 修改', exact:true}).click()
+    await selectionReview.getByRole('textbox', {name:'修改要求'}).fill('删除选中文字')
+    const selectionDialog = selectionReview.getByRole('dialog',{name:'让 AI 修改选中文字'})
+    await expect(selectionDialog).toHaveCSS('backdrop-filter','none')
+    const screenshotDir = process.env.EIAGENT_TEST_SELECTION_SCREENSHOTS
+    if(screenshotDir){
+      for(const theme of ['light','warm']){
+        await selectionDialog.evaluate((element,value) => {element.ownerDocument.documentElement.dataset.theme=value},theme)
+        await iteration.screenshot({path:screenshotDir+'/selection-'+theme+'.png',animations:'disabled'})
+      }
+      await selectionDialog.evaluate(element => {element.ownerDocument.documentElement.dataset.theme='warm'})
+    }
+    await selectionReview.getByRole('button', {name:'发送修改要求', exact:true}).click()
+    await expect(iteration).toHaveCount(0)
+  }
+  await editor.fill('保留任务对话草稿')
+  await permission.selectOption('询问我')
+  command = {name:'write_document', args:{replacements:[{paragraph:3, match:'用于选区修改的文字，', text:''}]}}
+  await submitSelection()
+  await page.getByRole('region',{name:'工具调用确认'}).getByRole('button',{name:'拒绝',exact:true}).click()
+  await send.waitFor()
+  assert.match(toolResult, /用户拒绝/)
+  await expect(reviewButton()).toHaveCount(1)
+  await expect(editor).toHaveValue('保留任务对话草稿')
+  await permission.selectOption('全部同意')
+  await submitSelection()
+  await send.waitFor()
+  assert.match(toolResult, /待审阅/)
+  await expect(reviewButton()).toHaveCount(1)
+  await expect(editor).toHaveValue('保留任务对话草稿')
+  await reviewButton().click()
+  await expect(selectionPanel.getByText('保留这句',{exact:true})).toBeVisible()
+  await expect(selectionPanel.getByText('用于选区修改的文字',{exact:false})).toHaveCount(0)
+  await iteration.getByRole('button',{name:'关闭文档迭代'}).click()
 
   await page.getByRole('button', {name: '新建任务'}).click()
   assert.match(await run('write_document', {name: '新建.docx', text: '中文新稿\n第二段'}), /待审阅/)

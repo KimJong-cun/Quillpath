@@ -89,7 +89,7 @@ index 3979559..9b18d6b 100644
        "version": "4.64.8",
        "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.64.8.tgz",
 diff --git a/src/App.tsx b/src/App.tsx
-index 981a519..ce4e0ae 100644
+index 981a519..432ccdf 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -1,3 +1,4 @@
@@ -127,7 +127,7 @@ index 981a519..ce4e0ae 100644
  import { RangeDialog, RangePickingBar, hasRange, rangeMessage } from './ui/RangeControl';
  import { ResumePrompt } from './ui/ResumePrompt';
  import { ThemeToggle } from './ui/ThemeToggle';
-@@ -58,7 +52,6 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
+@@ -58,12 +52,59 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
  import { useCompareSettings } from './ui/useCompareSettings';
  import { useExportSettings } from './ui/useExportSettings';
  import { useTheme } from './ui/theme';
@@ -135,16 +135,144 @@ index 981a519..ce4e0ae 100644
  import { useViewSettings } from './ui/useViewSettings';
  import { useEngine } from './ui/useEngine';
  import { useAutoSave, useReviewStorage } from './ui/useReviewStorage';
-@@ -81,22 +74,29 @@ type Confirmation =
+ import { revealBlock, revealItem } from './ui/reveal';
+ import { useScrollSync } from './ui/scrollSync';
++
++function ReviewSplitter({ label, controls, width, min, max, initial, onChange, right = false }: {
++  label: string;
++  controls: string;
++  width: number;
++  min: number;
++  max: number;
++  initial: number;
++  onChange: (width: number) => void;
++  right?: boolean;
++}) {
++  const drag = useRef({ x: 0, available: 0, width: 0 });
++  const direction = right ? -1 : 1;
++  const resize = (value: number) => onChange(Math.max(min, Math.min(max, Math.round(value))));
++
++  return <div className="review-splitter" role="separator" tabIndex={0}
++    aria-label={label} aria-orientation="vertical" aria-controls={controls}
++    aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
++    title="左右拖动调整宽度，双击恢复默认"
++    onPointerDown={(event) => {
++      if (!event.isPrimary || event.button !== 0) return;
++      const handle = event.currentTarget;
++      const available = (handle.parentElement?.clientWidth ?? 0) - handle.offsetWidth
++        - (right ? handle.parentElement?.firstElementChild?.getBoundingClientRect().width ?? 0 : 0);
++      if (available <= 0) return;
++      drag.current = { x: event.clientX, available, width };
++      handle.setPointerCapture(event.pointerId);
++      handle.focus();
++      event.preventDefault();
++    }}
++    onPointerMove={(event) => {
++      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
++      const start = drag.current;
++      resize(start.width + direction * (event.clientX - start.x) * 100 / start.available);
++    }}
++    onDoubleClick={() => onChange(initial)}
++    onKeyDown={(event) => {
++      const targets: Record<string, number> = {
++        ArrowLeft: width - 5 * direction,
++        ArrowRight: width + 5 * direction,
++        Home: min, End: max, Enter: initial,
++      };
++      const target = targets[event.key];
++      if (typeof target !== 'number') return;
++      event.preventDefault();
++      resize(target);
++    }}/>;
++}
+ import { useKeyboardShortcuts, type ShortcutAction } from './ui/useKeyboardShortcuts';
+ import { registerServiceWorker } from './serviceWorker';
+ 
+@@ -81,22 +122,104 @@ type Confirmation =
  
  const paragraphs = (count: number) => (count === 1 ? '1 paragraph' : `${count} paragraphs`);
  
 -export function App() {
++function SelectionEdit({left,right,submit}: {
++  left: {current: HTMLDivElement | null};
++  right: {current: HTMLDivElement | null};
++  submit: (text: string, instruction: string, original: boolean) => void;
++}) {
++  const [selection,setSelection] = useState<{text:string, original:boolean, x:number, y:number}>();
++  const [instruction,setInstruction] = useState('');
++  const [editing,setEditing] = useState(false);
++  useEffect(() => {
++    if (editing) return;
++    function update() {
++      const current = window.getSelection();
++      const roots = [left.current?.shadowRoot, right.current?.shadowRoot].filter(root => root != null);
++      const range = current?.getComposedRanges?.({shadowRoots: roots})[0];
++      if (range && !range.collapsed) {
++        const doc = roots.find(root => root.contains(range.startContainer))?.querySelector('.doc');
++        if (doc?.contains(range.startContainer) && doc.contains(range.endContainer)) {
++          const block = (node:Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-anchor]');
++          if (block(range.startContainer) && block(range.startContainer) === block(range.endContainer)) {
++            const textRange = document.createRange();
++            textRange.setStart(range.startContainer,range.startOffset);
++            textRange.setEnd(range.endContainer,range.endOffset);
++            const text = textRange.toString();
++            const rect = textRange.getBoundingClientRect();
++            if (text.trim() && text.length <= 8192 && !/[\t\r\n]/.test(text) && rect.bottom > 0 && rect.top < innerHeight) {
++              setSelection({text,original:left.current?.shadowRoot === doc.getRootNode(),
++                x:rect.left,y:rect.bottom+8});
++              return;
++            }
++          }
++        }
++      }
++      setSelection(undefined);
++    }
++    document.addEventListener('selectionchange',update);
++    window.addEventListener('scroll',update,true);
++    window.addEventListener('resize',update);
++    return () => {
++      document.removeEventListener('selectionchange',update);
++      window.removeEventListener('scroll',update,true);
++      window.removeEventListener('resize',update);
++    };
++  }, [editing,left,right]);
++  function close() {
++    window.getSelection()?.removeAllRanges();
++    setEditing(false);
++    setInstruction('');
++    setSelection(undefined);
++  }
++  if (!selection) return null;
++  return <div className="selection-edit" style={{
++    left:Math.max(8,Math.min(selection.x,innerWidth-(editing?320:130)-8)),
++    top:Math.max(8,Math.min(selection.y,innerHeight-(editing?220:36)-8)),
++  }} onKeyDown={event => {
++    if (event.key === 'Escape') {
++      event.stopPropagation();
++      close();
++    }
++  }}>
++    {editing ? <section role="dialog" aria-label="让 AI 修改选中文字">
++      <blockquote>{selection.text}</blockquote>
++      <textarea autoFocus aria-label="修改要求" placeholder="例如：删除这段，或改得更简洁" rows={3}
++        maxLength={2000} value={instruction} onChange={event => setInstruction(event.target.value)}/>
++      <div className="selection-edit__actions">
++        <button type="button" className="button" onClick={close}>取消</button>
++        <button type="button" className="button button--primary" disabled={!instruction.trim()}
++          onClick={() => submit(selection.text,instruction.trim(),selection.original)}>发送修改要求</button>
++      </div>
++    </section> : <button type="button" className="button" onMouseDown={event => event.preventDefault()}
++      onClick={() => setEditing(true)}>让 AI 修改</button>}
++  </div>;
++}
++
 +export function App({ embedded }: { embedded?: {
 +  original: File;
 +  edited: File;
++  appearance: 'light' | 'warm';
 +  decide: (apply: boolean, file?: File) => void;
 +  paginate?: (file: File) => void;
++  revise?: (text: string, instruction: string, original: boolean) => void;
 +} } = {}) {
    const { state: engineState, retry } = useEngine();
    const engine = engineState.status === 'ready' ? engineState.engine : null;
@@ -170,17 +298,21 @@ index 981a519..ce4e0ae 100644
    const store = storage.status === 'ready' ? storage.store : null;
    const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
    // The review saved by an earlier visit is offered once, before any file is chosen (FR-47).
-@@ -110,9 +110,6 @@ export function App() {
+@@ -109,33 +232,23 @@ export function App() {
+ 
    const [settings, setSettings] = useCompareSettings();
    const [settingsOpen, setSettingsOpen] = useState(false);
++  const [originalWidth, setOriginalWidth] = useState(50);
++  const [changesWidth, setChangesWidth] = useState(28);
    const [view, setView] = useViewSettings();
 -  const narrow = useNarrowWindow();
 -  // A narrow window shows two columns; the setting is kept for when it is wider again (FR-25c).
 -  const threeColumns = view.threeColumns && !narrow;
-   const [theme, toggleTheme] = useTheme();
+-  const [theme, toggleTheme] = useTheme();
++  const [theme, toggleTheme] = useTheme(embedded?.appearance);
    const ignored = useSameSet(
      useMemo(() => (items && edits.itemTexts ? ignoredItems(items, edits.itemTexts, settings) : new Set<string>()), [items, edits.itemTexts, settings]),
-@@ -120,22 +117,13 @@ export function App() {
+   );
  
    const [scrollLock, setScrollLock] = useState(true);
    const leftRef = useRef<HTMLDivElement>(null);
@@ -205,7 +337,7 @@ index 981a519..ce4e0ae 100644
    const [review, dispatch] = useReducer(decisionsReducer, INITIAL_DECISIONS);
    const [currentItemId, setCurrentItemId] = useState<string | null>(null);
    /** The current change's card in the Edited's panel was closed; it comes back with the next selection (FR-28a). */
-@@ -147,10 +135,6 @@ export function App() {
+@@ -147,10 +260,6 @@ export function App() {
    const [rangeState, setRangeState] = useState<RangeState>(initialRange(null));
    const [picking, setPicking] = useState(false);
    const [rangeOpen, setRangeOpen] = useState(false);
@@ -216,7 +348,7 @@ index 981a519..ce4e0ae 100644
    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
    /** The comment bubbles the reviewer closed in the Resolved column; not saved (FR-27c). */
    const [closedBubbles, setClosedBubbles] = useState<ReadonlySet<string>>(new Set());
-@@ -184,8 +168,6 @@ export function App() {
+@@ -184,8 +293,6 @@ export function App() {
      setCurrentItemId(null);
      setPicking(false);
      setRangeOpen(false);
@@ -225,7 +357,7 @@ index 981a519..ce4e0ae 100644
      setConfirmation(null);
      setClosedBubbles(new Set());
    }
-@@ -265,90 +247,13 @@ export function App() {
+@@ -265,90 +372,13 @@ export function App() {
      () => (comparison ? outOfRangeBlocks(comparison.analysis.index, rangeState.endPoint, positions) : new Set<string>()),
      [comparison, rangeState, positions],
    );
@@ -316,7 +448,7 @@ index 981a519..ce4e0ae 100644
    const requestRevertChange = useCallback(
      (itemId: string) => {
        const unid = revertable.get(itemId);
-@@ -357,9 +262,8 @@ export function App() {
+@@ -357,9 +387,8 @@ export function App() {
      [revertable],
    );
    const showReverts = (updates: BlockUpdate[]) => {
@@ -327,7 +459,7 @@ index 981a519..ce4e0ae 100644
    };
  
    // The replay of a resumed review's edits, once the panels show its comparison. Nothing is
-@@ -369,7 +273,7 @@ export function App() {
+@@ -369,7 +398,7 @@ export function App() {
      if (!pendingEdits || editSession?.comparison !== pendingEdits.comparison) return;
      setPendingEdits(null);
      const { updates, skipped } = restoreEdits(pendingEdits.edits);
@@ -336,7 +468,7 @@ index 981a519..ce4e0ae 100644
      if (skipped > 0) setResumeNotice(skippedEditsNotice(skipped));
    }, [pendingEdits, editSession, restoreEdits]);
  
-@@ -413,11 +317,24 @@ export function App() {
+@@ -413,11 +442,24 @@ export function App() {
      [resolvedSides, positions, rangeState.endPoint],
    );
    const formatting = useMemo(() => formattingItems(items ?? [], range), [items, range]);
@@ -363,7 +495,7 @@ index 981a519..ce4e0ae 100644
    const itemById = useMemo(() => new Map((items ?? []).map((item) => [item.id, item])), [items]);
    const labelById = useMemo(
      () => new Map(entries.flatMap((entry) => (entry.type === 'item' ? [[entry.item.id, entry.label] as const] : []))),
-@@ -425,11 +342,11 @@ export function App() {
+@@ -425,11 +467,11 @@ export function App() {
    );
    const totals = useMemo(
      () => ({
@@ -377,7 +509,7 @@ index 981a519..ce4e0ae 100644
    );
  
    /** Makes an item the current one; `reveal` scrolls the panels to it (not for a click in a panel). */
-@@ -449,8 +366,8 @@ export function App() {
+@@ -449,8 +491,8 @@ export function App() {
    const selectHeading = useCallback((unid: string) => revealBlock(scrollers(), unid, scrollController), [scrollers, scrollController]);
  
    const decide = useCallback((itemId: string, decision: Decision | null) => {
@@ -388,7 +520,7 @@ index 981a519..ce4e0ae 100644
  
    const setComment = useCallback((itemId: string, text: string | null) => dispatch({ type: 'setComment', itemId, text }), []);
  
-@@ -497,19 +414,20 @@ export function App() {
+@@ -497,19 +539,20 @@ export function App() {
    /** Decides the undecided reviewable items up to and including `itemId`; returns their ids. */
    const decideUntil = useCallback(
      (itemId: string, decision: Decision) => {
@@ -415,7 +547,7 @@ index 981a519..ce4e0ae 100644
    );
  
    const onShortcut = (action: ShortcutAction) => {
-@@ -517,7 +435,7 @@ export function App() {
+@@ -517,7 +560,7 @@ export function App() {
        setHelpOpen((open) => !open);
        return;
      }
@@ -424,7 +556,7 @@ index 981a519..ce4e0ae 100644
      if (action === 'next' || action === 'previous') {
        const target = step(order, current ?? null, action === 'next' ? 1 : -1);
        if (target !== null) select(target, true);
-@@ -532,17 +450,16 @@ export function App() {
+@@ -532,17 +575,16 @@ export function App() {
      let decided = [current.id];
      if (action === 'acceptUntil' || action === 'rejectUntil') decided = decideUntil(current.id, decision);
      else decide(current.id, decision);
@@ -445,7 +577,7 @@ index 981a519..ce4e0ae 100644
    useEffect(() => {
      if (!showCard) return;
      const onKey = (event: KeyboardEvent) => {
-@@ -559,6 +476,7 @@ export function App() {
+@@ -559,6 +601,7 @@ export function App() {
    // The author last downloaded with, for this comparison: it wins over the Edited's own.
    const [usedAuthor, setUsedAuthor] = useState<{ comparison: Comparison; author: string } | null>(null);
    const [exportState, setExportState] = useState<ExportStatus>({ status: 'idle' });
@@ -453,7 +585,7 @@ index 981a519..ce4e0ae 100644
    const openExport = useCallback(() => {
      setExportState({ status: 'idle' });
      setExportOpen(true);
-@@ -582,12 +500,6 @@ export function App() {
+@@ -582,12 +625,6 @@ export function App() {
    const requestFile = (role: DocumentRole, file: File) =>
      editedBlockIds.length > 0 ? setConfirmation({ type: 'file', role, file, count: editedBlockIds.length }) : setFile(role, file);
  
@@ -466,7 +598,7 @@ index 981a519..ce4e0ae 100644
    const confirmAction = () => {
      const action = confirmation;
      setConfirmation(null);
-@@ -618,11 +530,15 @@ export function App() {
+@@ -618,11 +655,15 @@ export function App() {
      }
    };
  
@@ -485,7 +617,7 @@ index 981a519..ce4e0ae 100644
      setExportState({ status: 'running', startedAt: performance.now() });
      try {
        const liveItems = items ?? current.analysis.items;
-@@ -639,22 +555,49 @@ export function App() {
+@@ -639,22 +680,50 @@ export function App() {
          author,
          edits: session?.patches(),
        });
@@ -530,6 +662,7 @@ index 981a519..ce4e0ae 100644
    return (
 -    <main className="app">
 +    <main className={embedded ? 'app app--embedded' : 'app'}>
++      {embedded?.revise && <SelectionEdit left={leftRef} right={rightRef} submit={embedded.revise}/>}
        <header className="app-header">
 -        <h1>docx-diff</h1>
 +        <h1>{uiText("docx-diff", "Word 审阅")}</h1>
@@ -539,7 +672,7 @@ index 981a519..ce4e0ae 100644
              original={files.original}
              edited={files.edited}
              onFile={requestFile}
-@@ -678,29 +621,39 @@ export function App() {
+@@ -678,29 +747,39 @@ export function App() {
              navigationDisabled={order.length === 0}
              helpOpen={helpOpen}
              onHelpOpenChange={setHelpOpen}
@@ -574,7 +707,8 @@ index 981a519..ce4e0ae 100644
 -        {comparison && (
 -          <ColumnsToggle threeColumns={view.threeColumns} disabled={narrow} onToggle={() => setView({ threeColumns: !view.threeColumns })} />
 -        )}
-         <ThemeToggle theme={theme} onToggle={toggleTheme} />
+-        <ThemeToggle theme={theme} onToggle={toggleTheme} />
++        {!embedded && <ThemeToggle theme={theme} onToggle={toggleTheme} />}
        </header>
  
 +      {applyError && <p role="alert">无法生成审阅结果：{applyError}</p>}
@@ -586,7 +720,14 @@ index 981a519..ce4e0ae 100644
          onDismissStorage={() => setStorageNoticeDismissed(true)}
          resumeNotice={resumeNotice}
          onDismissResume={() => setResumeNotice(null)}
-@@ -714,52 +667,37 @@ export function App() {
+@@ -709,57 +788,46 @@ export function App() {
+       {comparison && picking && <RangePickingBar onCancel={() => setPicking(false)} />}
+ 
+       {comparison ? (
+-        <div className={`workspace${view.changesList ? '' : ' workspace--list-hidden'}`}>
++        <div className={`workspace${view.changesList ? '' : ' workspace--list-hidden'}`}
++          style={embedded && view.changesList ? { gridTemplateColumns: `auto minmax(0, ${100 - changesWidth}fr) 12px minmax(0, ${changesWidth}fr)` } : undefined}>
+           {view.outline ? (
              <Outline entries={outline} outOfRangeBlocks={outsideBlocks} onSelect={selectHeading} onHide={() => setView({ outline: false })} />
            ) : (
              <div className="outline-rail">
@@ -599,7 +740,10 @@ index 981a519..ce4e0ae 100644
            )}
 -          <div className={`panels${threeColumns ? ' panels--three' : ''}`}>
 -            {(threeColumns ? (['left', 'resolved', 'right'] as const) : (['left', 'right'] as const)).map((side) => (
-+          <div className="panels">
++          <div className={embedded ? 'panels panels--resizable' : 'panels'}
++            style={embedded ? { gridTemplateColumns: `minmax(0, ${originalWidth}fr) 12px minmax(0, ${100 - originalWidth}fr)` } : undefined}>
++            {embedded && <ReviewSplitter label="调整原稿和改良稿宽度" controls="document-panel-left"
++              width={originalWidth} min={25} max={75} initial={50} onChange={setOriginalWidth}/>}
 +            {(['left', 'resolved'] as const).map((side) => (
                <DocumentPanel
                  key={side}
@@ -649,7 +793,7 @@ index 981a519..ce4e0ae 100644
                  resolved={side === 'resolved' ? resolved : undefined}
                  scrollQuietly={scrollController.scrollQuietly}
                  onPickParagraph={side === 'left' && picking ? pickParagraph : undefined}
-@@ -767,15 +705,15 @@ export function App() {
+@@ -767,15 +835,15 @@ export function App() {
                  onToggleComment={side === 'resolved' ? toggleBubble : undefined}
                  bubbles={
                    side === 'resolved' ? (
@@ -668,7 +812,12 @@ index 981a519..ce4e0ae 100644
                        onDecide={decide}
                        onDecideUntil={decideUntil}
                        comment={review.comments[cardItem.id]}
-@@ -791,16 +729,18 @@ export function App() {
+@@ -788,19 +856,23 @@ export function App() {
+               />
+             ))}
+           </div>
++          {embedded && view.changesList && <ReviewSplitter label="调整改动列表宽度" controls="document-changes"
++            width={changesWidth} min={22} max={48} initial={28} onChange={setChangesWidth} right/>}
            {view.changesList ? (
              <ChangesList
                entries={entries}
@@ -691,7 +840,7 @@ index 981a519..ce4e0ae 100644
                formattingChoice={review.formattingChoice}
                onFormattingChoice={(choice) => dispatch({ type: 'setFormattingChoice', choice })}
                formattingShown={formattingShown}
-@@ -817,17 +757,17 @@ export function App() {
+@@ -817,17 +889,17 @@ export function App() {
                <button
                  type="button"
                  className="changes-rail__show"
@@ -712,7 +861,7 @@ index 981a519..ce4e0ae 100644
          <FileDropZones original={files.original} edited={files.edited} onFile={setFile} onSwap={swap} />
        )}
        {engineState.status === 'loading' && (
-@@ -909,9 +849,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -909,9 +981,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
    const [title, label, text] = ((): [string, string, string] => {
      switch (confirmation.type) {
        case 'revertChange':
@@ -724,7 +873,7 @@ index 981a519..ce4e0ae 100644
        case 'revertAll':
          return [`Revert your edits in ${paragraphs(confirmation.count)}?`, 'Revert all', undone];
        case 'swap':
-@@ -920,9 +860,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -920,9 +992,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
          return ['Open another file?', 'Open', `Opening another file discards your edits in ${paragraphs(confirmation.count)}.`];
        case 'range':
          return [
@@ -740,7 +889,7 @@ index 981a519..ce4e0ae 100644
          ];
      }
    })();
-@@ -946,13 +889,15 @@ function Notices(props: {
+@@ -946,13 +1021,15 @@ function Notices(props: {
      <div className="notices" aria-live="polite">
        {comparisonError && (
          <p className="notice notice--error" role="alert">
@@ -759,7 +908,7 @@ index 981a519..ce4e0ae 100644
          </p>
        )}
        {props.resumeNotice && (
-@@ -974,7 +919,7 @@ function Notices(props: {
+@@ -974,7 +1051,7 @@ function Notices(props: {
  
  function DismissButton({ onClick }: { onClick: () => void }) {
    return (
@@ -769,10 +918,64 @@ index 981a519..ce4e0ae 100644
      </button>
    );
 diff --git a/src/index.css b/src/index.css
-index d80dcf9..a3d3967 100644
+index d80dcf9..675cf3b 100644
 --- a/src/index.css
 +++ b/src/index.css
-@@ -1265,6 +1265,27 @@ body {
+@@ -847,6 +847,42 @@ body {
+   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+ }
+ 
++.panels--resizable > * {
++  grid-row: 1;
++}
++
++.panels--resizable > .document-panel--left { grid-column: 1; }
++.panels--resizable > .document-panel--resolved { grid-column: 3; }
++
++.panels--resizable > .review-splitter { grid-column: 2; }
++
++.review-splitter {
++  display: grid;
++  place-items: center;
++  min-width: 0;
++  border-inline: 1px solid var(--border);
++  background: var(--surface);
++  cursor: col-resize;
++  touch-action: none;
++}
++
++.review-splitter::after {
++  content: '';
++  width: 3px;
++  height: 28px;
++  border-radius: 2px;
++  background: var(--muted);
++}
++
++.review-splitter:is(:hover, :focus-visible, :active) {
++  background: var(--accent-bg);
++}
++
++.review-splitter:focus-visible {
++  outline: 2px solid var(--accent-border);
++  outline-offset: -2px;
++}
++
+ /* Original | Resolved | Edited, with less padding beside the text (read by panel.css inside the
+    panels' shadow roots). */
+ .panels--three {
+@@ -1083,6 +1119,10 @@ body {
+   border-bottom: 1px solid var(--border);
+ }
+ 
++.app--embedded .changes__bulk {
++  flex-wrap: wrap;
++}
++
+ .changes__hide {
+   margin-left: auto;
+   padding-inline: 0.5rem;
+@@ -1265,6 +1305,86 @@ body {
    line-height: 1.4;
  }
  
@@ -783,8 +986,67 @@ index d80dcf9..a3d3967 100644
 +  --review-accepted-bg: var(--accept-bg);
 +}
 +
-+:root[data-theme='dark'] .app--embedded {
-+  --review-pending-bg: #6a541a;
++:root[data-theme='warm'] {
++  --fg: #39352e;
++  --muted: #625a4f;
++  --bg: #f1eee6;
++  --surface: #e9e4d9;
++  --surface-hover: #e0d7c6;
++  --raised: #f1eee6;
++  --group-bg: #ded8cb;
++  --border: #c9c1b2;
++  --page-fg: #39352e;
++  --page-bg: #f4f1e9;
++  --accent: #714d37;
++  --accent-bg: #e7dfd0;
++  --accent-border: #b19d83;
++  --primary-bg: #6d4d39;
++  --primary-border: #6d4d39;
++  --primary-hover: #5d4030;
++}
++
++:root[data-theme='warm'] .app--embedded {
++  --review-pending-bg: #e8dbab;
++}
++
++.app--embedded .app-header {
++  gap: 0.375rem 0.75rem;
++  padding: 0.375rem 0.75rem;
++}
++
++.app--embedded .app-header h1 {
++  font-size: 0.9375rem;
++}
++
++.app--embedded .app-header .toolbar {
++  gap: 0.375rem;
++}
++
++.app--embedded .app-header .button:not(.button--icon) {
++  padding-inline: 0.5rem;
++}
++
++
++.app--embedded .app-header .toolbar:first-of-type .button--primary {
++  background: var(--surface);
++  border-color: var(--border);
++  color: inherit;
++}
++
++.app--embedded .app-header .toolbar:first-of-type .button--primary:hover:not(:disabled) {
++  background: var(--accent-bg);
++}
++
++.app--embedded .change-card {
++  border-left-width: 1px;
++}
++
++.app--embedded .change-card--accepted {
++  border-color: var(--success);
++}
++
++.app--embedded .change-card--rejected {
++  border-color: var(--danger);
 +}
 +
 +.app--embedded .change-card__text {
@@ -800,11 +1062,89 @@ index d80dcf9..a3d3967 100644
  .change-card__removed {
    background: var(--change-del-bg);
    text-decoration: line-through;
+@@ -1775,3 +1895,77 @@ kbd {
+   font-size: 0.8125rem;
+   resize: vertical;
+ }
++.selection-edit {
++  position: fixed;
++  z-index: 20;
++  max-width: calc(100vw - 16px);
++}
++
++.selection-edit > .button,
++.selection-edit section {
++  background: var(--surface);
++  color: var(--fg);
++  border: 1px solid var(--border);
++  box-shadow: 0 6px 18px var(--shadow);
++}
++
++.selection-edit > .button {
++  min-height: 34px;
++  padding-inline: 14px;
++  border-radius: 999px;
++  font-weight: 650;
++}
++
++.selection-edit > .button:hover {
++  background: var(--surface);
++}
++
++.selection-edit section {
++  box-sizing: border-box;
++  width: 320px;
++  max-width: calc(100vw - 16px);
++  max-height: calc(100vh - 16px);
++  overflow: auto;
++  padding: 12px;
++  border-radius: 16px;
++}
++
++.selection-edit blockquote {
++  margin: 0 0 10px;
++  padding: 6px 8px;
++  max-height: 3em;
++  overflow: auto;
++  overflow-wrap: anywhere;
++  border-radius: 8px;
++  background: color-mix(in srgb, var(--accent-bg) 65%, transparent);
++  font-size: 0.875rem;
++  line-height: 1.5;
++}
++
++.selection-edit textarea {
++  box-sizing: border-box;
++  width: 100%;
++  padding: 8px 10px;
++  border: 1px solid var(--border);
++  border-radius: 10px;
++  background: var(--bg);
++  color: var(--fg);
++  font: inherit;
++  resize: vertical;
++}
++
++.selection-edit :is(.button, textarea):focus-visible {
++  outline: 2px solid var(--accent);
++  outline-offset: 2px;
++}
++
++.selection-edit__actions {
++  display: flex;
++  justify-content: flex-end;
++  gap: 8px;
++  margin-top: 8px;
++}
++
++.selection-edit__actions .button {
++  border-radius: 999px;
++}
 diff --git a/src/main.tsx b/src/main.tsx
-index f7c32b7..0fe8ba7 100644
+index f7c32b7..8d42de3 100644
 --- a/src/main.tsx
 +++ b/src/main.tsx
-@@ -3,8 +3,27 @@ import { createRoot } from 'react-dom/client';
+@@ -3,8 +3,31 @@ import { createRoot } from 'react-dom/client';
  import { App } from './App';
  import './index.css';
  
@@ -821,12 +1161,16 @@ index f7c32b7..0fe8ba7 100644
 +if (import.meta.env.MODE === 'eiagent' && window.parent !== window) {
 +  function openReview(event: MessageEvent) {
 +    if (event.source !== window.parent || event.origin !== window.location.origin) return;
-+    const { type, before, after, canPaginate } = event.data ?? {};
++    const { type, before, after, canPaginate, canRevise, appearance } = event.data ?? {};
 +    if (type !== 'eiagent-word-review' || !(before instanceof File) || !(after instanceof File)) return;
 +    window.removeEventListener('message', openReview);
 +    render({
 +      original: before,
 +      edited: after,
++      appearance: appearance === 'warm' ? 'warm' : 'light',
++      revise: canRevise === true
++        ? (text, instruction, original) => window.parent.postMessage({ type: 'eiagent-word-revise', text, instruction, original }, event.origin)
++        : undefined,
 +      decide: (apply, file) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file }, event.origin),
 +      paginate: canPaginate === true
 +        ? file => window.parent.postMessage({ type: 'eiagent-word-pagination', file }, event.origin)
@@ -1050,7 +1394,7 @@ index b6ce980..e25edca 100644
          </div>
        )}
 diff --git a/src/ui/ChangesList.tsx b/src/ui/ChangesList.tsx
-index 8571f04..ef9002a 100644
+index 8571f04..df96116 100644
 --- a/src/ui/ChangesList.tsx
 +++ b/src/ui/ChangesList.tsx
 @@ -1,3 +1,4 @@
@@ -1063,7 +1407,7 @@ index 8571f04..ef9002a 100644
    const undecided = totals.text.undecided;
    return (
 -    <aside className="changes" aria-label="Changes">
-+    <aside className="changes" aria-label={uiText("Changes", "改动列表")}>
++    <aside id="document-changes" className="changes" aria-label={uiText("Changes", "改动列表")}>
        <div className="changes__bulk">
          <button type="button" className="button button--accept" disabled={undecided === 0} onClick={() => setConfirm('accepted')}>
 -          Accept all
@@ -1372,7 +1716,7 @@ index 059ebf7..3c5fd96 100644
            </div>,
            document.body,
 diff --git a/src/ui/DocumentPanel.tsx b/src/ui/DocumentPanel.tsx
-index 83d63b5..ee86926 100644
+index 83d63b5..0e43087 100644
 --- a/src/ui/DocumentPanel.tsx
 +++ b/src/ui/DocumentPanel.tsx
 @@ -53,7 +53,6 @@ export interface RevertIcons {
@@ -1388,7 +1732,7 @@ index 83d63b5..ee86926 100644
  
    return (
 -    <section className={`document-panel document-panel--${side}${editingOn ? ' document-panel--editing' : ''}`} aria-label={side === 'resolved' ? title : `${SIDE_NAMES[side]}: ${title}`}>
-+    <section className={`document-panel document-panel--${side}${editingOn ? ' document-panel--editing' : ''}`} aria-label={title}>
++    <section id={`document-panel-${side}`} className={`document-panel document-panel--${side}${editingOn ? ' document-panel--editing' : ''}`} aria-label={title}>
        <div className="document-panel__header">
          <h2 className="document-panel__title" title={props.titleTooltip ?? title}>
            {title}
@@ -2117,3 +2461,182 @@ index 0000000..f7333ae
 +export function uiText(english: string, simplifiedChinese: string): string {
 +  return chinese ? simplifiedChinese : english;
 +}
+diff --git a/src/ui/scrollSync.ts b/src/ui/scrollSync.ts
+index c221305..2dec5e3 100644
+--- a/src/ui/scrollSync.ts
++++ b/src/ui/scrollSync.ts
+@@ -4,6 +4,7 @@
+ // proportionally to the same place between them in the other panel, so regions shown in one panel
+ // only (an inserted passage, a deleted tail) don't make the other panel jump.
+ import { useEffect, useMemo, useRef, type RefObject } from 'react';
++import { CONTENT_CHANGED } from './CommentBubbles';
+ 
+ export interface BlockOffset {
+   anchor: string;
+@@ -84,6 +85,14 @@ function clampTop(scroller: HTMLElement, top: number): number {
+   return Math.round(Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight)));
+ }
+ 
++function reachablePairs(source: HTMLElement, target: HTMLElement, pairs: OffsetPair[]): OffsetPair[] {
++  const end = { source: source.scrollHeight - source.clientHeight, target: target.scrollHeight - target.clientHeight };
++  const start = { source: 0, target: 0 };
++  if (end.source <= 0) return [start];
++  return [start, ...pairs.filter((pair) =>
++    pair.source > 0 && pair.source < end.source && pair.target >= 0 && pair.target <= end.target), end];
++}
++
+ /**
+  * Keeps the panels aligned while `enabled`: a scroll of any of them moves the others. `contentKey`
+  * changes whenever the panels get new content; `panels` is a new array when the panels shown
+@@ -106,7 +115,8 @@ export function useScrollSync(
+     return {
+       scrollQuietly,
+       align(source, target) {
+-        const top = mapScrollTop(pairOffsets(measureBlocks(source), measureBlocks(target)), source.scrollTop);
++        const pairs = reachablePairs(source, target, pairOffsets(measureBlocks(source), measureBlocks(target)));
++        const top = mapScrollTop(pairs, source.scrollTop);
+         if (top !== null) scrollQuietly(target, top);
+       },
+     };
+@@ -129,7 +139,7 @@ export function useScrollSync(
+       let bySource = pairs.get(source);
+       if (!bySource) pairs.set(source, (bySource = new Map()));
+       let found = bySource.get(target);
+-      if (!found) bySource.set(target, (found = pairOffsets(blocksOf(source), blocksOf(target))));
++      if (!found) bySource.set(target, (found = reachablePairs(source, target, pairOffsets(blocksOf(source), blocksOf(target)))));
+       return found;
+     };
+     const invalidate = (scroller: HTMLElement) => {
+@@ -140,6 +150,7 @@ export function useScrollSync(
+ 
+     const expected = expectedRef.current;
+     expected.clear();
++    const lastTop = new Map(shown.map((scroller) => [scroller, scroller.scrollTop]));
+     const sync = (source: HTMLElement) => {
+       const seen = expected.get(source);
+       if (seen !== undefined && Math.abs(source.scrollTop - seen) <= 1) {
+@@ -154,9 +165,19 @@ export function useScrollSync(
+       }
+     };
+     const listeners = shown.map((scroller) => {
+-      const onScroll = () => sync(scroller);
++      const onScroll = () => {
++        const top = scroller.scrollTop;
++        if (top === lastTop.get(scroller) && !expected.has(scroller)) return;
++        lastTop.set(scroller, top);
++        sync(scroller);
++      };
++      const onContent = () => invalidate(scroller);
+       scroller.addEventListener('scroll', onScroll, { passive: true });
+-      return onScroll;
++      scroller.addEventListener(CONTENT_CHANGED, onContent);
++      return () => {
++        scroller.removeEventListener('scroll', onScroll);
++        scroller.removeEventListener(CONTENT_CHANGED, onContent);
++      };
+     });
+ 
+     const resizeObserver = new ResizeObserver((entries) => {
+@@ -171,10 +192,10 @@ export function useScrollSync(
+       if (content) resizeObserver.observe(content);
+     }
+     // Turning sync back on (or showing another panel) aligns the others with the first panel.
+-    listeners[0]!();
++    sync(shown[0]!);
+ 
+     return () => {
+-      shown.forEach((scroller, i) => scroller.removeEventListener('scroll', listeners[i]!));
++      listeners.forEach((remove) => remove());
+       resizeObserver.disconnect();
+     };
+   }, [panels, enabled, contentKey, controller]);
+diff --git a/src/ui/scrollSync.test.ts b/src/ui/scrollSync.test.ts
+index 2d27356..2ef2092 100644
+--- a/src/ui/scrollSync.test.ts
++++ b/src/ui/scrollSync.test.ts
+@@ -57,7 +57,7 @@ describe('useScrollSync', () => {
+   /** A panel whose blocks sit at the given offsets (absent: hidden in it). */
+   function panel(offsets: Record<string, number>): HTMLElement {
+     const scroller = document.createElement('div');
+-    Object.defineProperty(scroller, 'scrollHeight', { value: 2000 });
++    Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
+     Object.defineProperty(scroller, 'clientHeight', { value: 500 });
+     scroller.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+     const root = scroller.attachShadow({ mode: 'open' });
+@@ -68,7 +68,7 @@ describe('useScrollSync', () => {
+       block.dataset.anchor = anchor;
+       const top = offsets[anchor];
+       block.getClientRects = () => (top === undefined ? [] : [{}]) as unknown as DOMRectList;
+-      block.getBoundingClientRect = () => ({ top: (top ?? 0) - scroller.scrollTop }) as DOMRect;
++      block.getBoundingClientRect = () => ({ top: (offsets[anchor] ?? 0) - scroller.scrollTop }) as DOMRect;
+       doc.append(block);
+     }
+     root.append(doc);
+@@ -129,4 +129,34 @@ describe('useScrollSync', () => {
+     rerender({ enabled: true });
+     expect(right.scrollTop).toBe(400);
+   });
++
++  it('aligns the bottom of panels with different wrapped heights', () => {
++    const left = panel({ a: 0, b: 100, c: 300 });
++    const right = panel({ a: 0, b: 400, c: 600 });
++    Object.defineProperty(right, 'scrollHeight', { value: 2600 });
++    renderHook(() => useScrollSync([{ current: left }, { current: right }], true, 1));
++    scrollTo(left, 1500);
++    expect(right.scrollTop).toBe(2100);
++    scrollTo(right, 0);
++    expect(left.scrollTop).toBe(0);
++  });
++
++  it('ignores horizontal-only scrolling and remeasures after content changes', () => {
++    const left = panel({ a: 0, b: 100, c: 300 });
++    const rightOffsets = { a: 0, b: 400, c: 600 };
++    const right = panel(rightOffsets);
++    renderHook(() => useScrollSync([{ current: left }, { current: right }], true, 1));
++    scrollTo(left, 100);
++    right.dispatchEvent(new Event('scroll'));
++    scrollTo(left, 0);
++    right.dispatchEvent(new Event('scroll'));
++    rightOffsets.b = 250;
++    right.dispatchEvent(new Event('docx-diff:content-changed'));
++    scrollTo(left, 100);
++    expect(right.scrollTop).toBe(250);
++    // At a clamped position a horizontal scroll must not shift the other pane.
++    right.dispatchEvent(new Event('scroll'));
++    right.dispatchEvent(new Event('scroll'));
++    expect(left.scrollTop).toBe(100);
++  });
+ });
+diff --git a/src/ui/theme.ts b/src/ui/theme.ts
+index 9150701..8f320c6 100644
+--- a/src/ui/theme.ts
++++ b/src/ui/theme.ts
+@@ -34,22 +34,22 @@ function store(theme: Theme | null): void {
+  * The current theme and a toggle. It follows the browser's preference, also when it changes, until
+  * the reviewer picks the other theme; picking the one the browser prefers follows the browser again.
+  */
+-export function useTheme(): [Theme, () => void] {
++export function useTheme(appearance?: 'light' | 'warm'): [Theme, () => void] {
+   const [choice, setChoice] = useState(storedTheme);
+   const [system, setSystem] = useState(systemTheme);
+-  const theme = choice ?? system;
++  const theme = appearance ? 'light' : choice ?? system;
+ 
+   useEffect(() => {
+-    if (typeof matchMedia !== 'function') return;
++    if (appearance || typeof matchMedia !== 'function') return;
+     const query = matchMedia(DARK_QUERY);
+     const onChange = () => setSystem(query.matches ? 'dark' : 'light');
+     query.addEventListener('change', onChange);
+     return () => query.removeEventListener('change', onChange);
+-  }, []);
++  }, [appearance]);
+ 
+   useEffect(() => {
+-    document.documentElement.dataset.theme = theme;
+-  }, [theme]);
++    document.documentElement.dataset.theme = appearance ?? theme;
++  }, [appearance, theme]);
+ 
+   const toggle = useCallback(() => {
+     const next: Theme = theme === 'dark' ? 'light' : 'dark';

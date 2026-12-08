@@ -1,13 +1,71 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {PDFPageProxy, RenderTask} from 'pdfjs-dist'
 import {getDocument} from './pdfDocument'
-import {ChevronLeft, ChevronRight, Download} from 'lucide-react'
+import {ChevronLeft, ChevronRight} from 'lucide-react'
 import {PreviewZoom, type Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
+import type {PdfWordProgress} from './desktopStorage'
 
 export type ReadingPosition = {page: number, progress: number, zoom: Zoom}
 type Page = {source: PDFPageProxy | null, aspect: number}
 const start: ReadingPosition = {page: 1, progress: 0, zoom: 'auto'}
+const conversionErrors: Record<string, string> = {
+  invalid: '无法读取此 PDF。',
+  'too-large': '可转换的 PDF 最大为 50 MB。',
+  busy: '另一个 PDF 正在转换，请稍后重试。',
+  setup: '尚未安装 PaddleOCR。请按《项目使用说明》配置 PDF 转 Word 环境。',
+  timeout: 'PDF 转换超过 30 分钟。请分成较短的 PDF 后重试。',
+  save: '无法保存 Word 文档。请检查保存位置和文件扩展名。',
+}
+
+function PdfToWord({url, name}: {url: string, name: string}) {
+  const bridge = window.eiagentDesktop
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<PdfWordProgress>()
+  const [status, setStatus] = useState<{message: string, failed?: boolean}>()
+  if (!bridge) return null
+
+  async function convert() {
+    setBusy(true)
+    setStatus(undefined)
+    setProgress({stage: 'prepare'})
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('PDF is unavailable')
+      const file = await response.blob()
+      const result = file.size > 50 * 1024 * 1024
+        ? {error: 'too-large'}
+        : await bridge!.convertPdfToWord(await file.arrayBuffer(), name, setProgress)
+      if ('error' in result) {
+        setStatus({message: conversionErrors[result.error] ?? 'PDF 转换失败，请检查文件后重试。', failed: true})
+      } else {
+        setStatus('saved' in result ? {message: 'Word 文档已保存。'} : undefined)
+      }
+    } catch {
+      setStatus({message: 'PDF 转换失败，请检查文件后重试。', failed: true})
+    } finally {
+      setBusy(false)
+      setProgress(undefined)
+    }
+  }
+
+  return <>
+    <button disabled={busy} onClick={() => void convert()}>转为 Word</button>
+    {progress && <div className="pdfConversionProgress">
+      {progress.stage === 'prepare' && <span role="status">正在准备 OCR 模型…</span>}
+      {progress.stage === 'download' && <>
+        <span>下载模型 {progress.model}{progress.percent === undefined ? '' : ` · ${Math.floor(progress.percent)}%`}</span>
+        <progress aria-label="模型下载进度" max={100} value={progress.percent}/>
+      </>}
+      {progress.stage === 'recognize' && <>
+        <span>识别 PDF · 已完成 {progress.completed} / {progress.total} 页</span>
+        <progress aria-label="识别进度" max={progress.total} value={progress.completed}/>
+      </>}
+      {progress.stage === 'save' && <span role="status">请选择 Word 文档的保存位置。</span>}
+    </div>}
+    {status && <span role={status.failed ? 'alert' : 'status'}>{status.message}</span>}
+  </>
+}
 
 function PageCanvas({source}: {source: PDFPageProxy}) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -56,15 +114,15 @@ function PageCanvas({source}: {source: PDFPageProxy}) {
   </>
 }
 
-export function Reader({url, source, position, onPosition}: {
-  url: string, source?: WorkspaceFile, position?: ReadingPosition, onPosition: (position: ReadingPosition) => void
+export function Reader({url, source, wordExportName, position, onPosition}: {
+  url: string, source?: WorkspaceFile, wordExportName?: string, position?: ReadingPosition, onPosition: (position: ReadingPosition) => void
 }) {
   const reading = useRef(position ?? start)
   const [pages, setPages] = useState<Page[]>([])
   const [page, setPage] = useState(reading.current.page)
   const [zoom, setZoom] = useState(reading.current.zoom)
   const [error, setError] = useState('')
-  const [downloadUrl, setDownloadUrl] = useState(url)
+  const [pdfUrl, setPdfUrl] = useState(url)
   const [nearby, setNearby] = useState<Set<number>>(() => new Set())
   const area = useRef<HTMLDivElement>(null)
   const stack = useRef<HTMLDivElement>(null)
@@ -77,13 +135,13 @@ export function Reader({url, source, position, onPosition}: {
     setPages([])
     setNearby(new Set())
     setError('')
-    setDownloadUrl(url)
+    setPdfUrl(url)
     async function load() {
       if (source) {
         const file = await source.getFile()
         if (!active) return
         localUrl = URL.createObjectURL(file)
-        setDownloadUrl(localUrl)
+        setPdfUrl(localUrl)
       }
       task = getDocument(localUrl ?? url)
       const pdf = await task.promise
@@ -185,7 +243,7 @@ export function Reader({url, source, position, onPosition}: {
       <button aria-label="下一页" disabled={page >= pages.length} onClick={() => goToPage(page + 1)}><ChevronRight/></button>
       <i/>
       <PreviewZoom zoom={zoom} onChange={changeZoom}/>
-      {downloadUrl && <a aria-label="下载 PDF" download={source?.name || true} href={downloadUrl}><Download/></a>}
+      {!!pages.length && wordExportName && pdfUrl && <PdfToWord url={pdfUrl} name={wordExportName}/>}
     </div>
     <div ref={area} className="paperArea" role="region" aria-label="PDF 页面预览" tabIndex={0}
       onScroll={event => updateFromScroll(event.currentTarget)}>

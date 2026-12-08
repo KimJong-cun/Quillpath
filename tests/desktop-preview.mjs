@@ -47,6 +47,10 @@ try {
   </w:body></w:document>`)
   await writeFile(join(workspace, '长行.docx'), await docx.generateAsync({type:'nodebuffer'}))
   await writeFile(join(workspace, '损坏.docx'), 'invalid zip')
+  const fallbackDoc = new Zip()
+  fallbackDoc.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>回退正文样本</w:t></w:r></w:p></w:body></w:document>')
+  fallbackDoc.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="missing.xml"/></Relationships>')
+  await writeFile(join(workspace,'正文回退.docx'),await fallbackDoc.generateAsync({type:'nodebuffer'}))
   if (process.env.EIAGENT_TEST_DOCX) await copyFile(process.env.EIAGENT_TEST_DOCX, join(workspace, '论文样本.docx'))
   await Promise.all(longNames.map((name, index) => writeFile(join(workspace, name), JSON.stringify({index}))))
   app = await launch()
@@ -96,6 +100,9 @@ try {
   }
 
   await tree.getByRole('button', {name:'损坏.docx', exact:true}).click()
+  await tree.getByRole('button', {name:'正文回退.docx', exact:true}).click()
+  await expect(page.getByText('回退正文样本',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'关闭 正文回退.docx',exact:true}).click()
   await expect(page.getByRole('alert')).toContainText('无法预览此 Word 文档')
   await expect(page.getByRole('link', {name:'下载文件'})).toHaveAttribute('download', '损坏.docx')
 

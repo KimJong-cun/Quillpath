@@ -1,8 +1,9 @@
-﻿import {activateDocument, describeDocument, latestDocumentWork, proposeDocument, sameDocumentSource, type DocumentAccess, type DocumentWork} from './documents'
+import {activateDocument, describeDocument, latestDocumentWork, proposeDocument, sameDocumentSource, type DocumentAccess, type DocumentWork} from './documents'
 import {readFileText} from './fileReading'
 import type {ImageRequest} from './imageTools'
 
-export const labels={clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'生成授权文件的修改建议',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议',generate_image:'生成图片'}
+const codeLabels={write_file:'创建或更新工作区文本文件',run_program:'运行本机程序',process_status:'查看运行状态和输出',stop_program:'停止本次启动的程序'} as const
+export const labels={...codeLabels,clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'生成授权文件的修改建议',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议',generate_image:'生成图片'}
 export type ToolName=keyof typeof labels
 export type OutputFile=Pick<FileSystemFileHandle,'name'|'getFile'|'createWritable'>
 export const modes=["询问我","只读","AI 自行决定","全部同意"] as const
@@ -21,13 +22,14 @@ export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFil
     }
   }
   if(image&&workspace?.desktopId&&mode!=='只读')allowed.push('generate_image')
+  if(workspace?.desktopId && window.eiagentDesktop?.workspace.code && mode!=='只读')allowed.push('write_file','run_program','process_status','stop_program')
   return {mode,allowed,workspace,output,document,image}
 }
 export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,
   stageText?:(file:OutputFile,text:string,checkAuthorization:()=>void)=>Promise<void>}
-const fields={clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
+const fields={write_file:{path:{type:'string',description:'工作区相对路径，支持新目录和任意文本扩展名'},text:{type:'string',description:'完整 UTF-8 文件内容，已有文件会被替换'}},run_program:{program:{type:'string',description:'可执行文件名或路径，如 py、python、git。Windows shell 内置命令可通过 powershell.exe 运行'},args:{type:'array',items:{type:'string'},description:'独立参数。程序在工作区根目录运行；运行时间较长时返回任务 ID，可查询输出或停止'}},process_status:{id:{type:'string'}},stop_program:{id:{type:'string'}},clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
   directory:{type:'string',description:'从此工作区相对目录递归列出文件；省略时从工作区根目录开始'},
-  format:{type:'string',enum:['docx','md'],description:'只列出对应格式的文件，先过滤再截取最多 500 项'},
+  format:{type:'string',description:'按扩展名筛选，例如 py、ts、md 或 docx'},
   contains:{type:'string',description:'按相对路径的片段筛选文件，不区分大小写，适用于文件名、扩展名或目录名'},
 },read_text:{
   path:{type:'string',description:'默认使用工作区相对路径。读取工作区外的指定文件时使用本机绝对路径。支持纯文本、DOCX 正文和 PDF 文本层。读取参考文件不会切换工作稿'},
@@ -51,7 +53,7 @@ const fields={clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{
   prompt:{type:'string',description:'发给图片服务的画面描述。只传入生成图片所需的内容'},
   name:{type:'string',description:'可选的文件名，不含目录和扩展名'},
 }}
-export const isWriteTool=(name:ToolName)=>name==='write_text'||name==='write_document'||name==='open_document'||name==='generate_image'
+export const isWriteTool=(name:ToolName)=>name==='run_program'||name==='write_file'||name==='stop_program'||name==='write_text'||name==='write_document'||name==='open_document'||name==='generate_image'
 export const isDocumentTool=(name:ToolName)=>name==='read_document'||name==='write_document'||name==='open_document'
 export function definitions(access:Access){
   return access.allowed.map(name=>({type:'function',function:{name,description:labels[name]+(
@@ -63,6 +65,10 @@ export function definitions(access:Access){
 }
 export async function executeTool(name:ToolName,args:Record<string,unknown>,access:Access,checkWriteAuthorization:()=>void,signal:AbortSignal){
   if(!access.allowed.includes(name))throw Error('工具权限已关闭')
+  if(Object.hasOwn(codeLabels,name) && access.workspace?.desktopId && window.eiagentDesktop){
+    checkWriteAuthorization()
+    return JSON.stringify(await window.eiagentDesktop.workspace.code(access.workspace.desktopId,name,args))
+  }
   if(name==='generate_image'&&access.image){
     checkWriteAuthorization()
     const paths=await access.image.generate({prompt:args.prompt,name:args.name},signal)
@@ -80,9 +86,9 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
     const prefix=args.directory===undefined?undefined:workspaceRelativePath(args.directory)
     const directory=prefix?await workspaceSubdirectory(access.workspace,prefix):access.workspace
     if(!directory)throw Error('未找到工作区目录：'+prefix)
-    if(args.format!==undefined&&args.format!=='docx'&&args.format!=='md')throw Error('文件格式筛选支持 docx 或 md')
+    if(args.format!==undefined&&(typeof args.format!=='string'||!args.format.trim()))throw Error('请提供文件扩展名')
     if(args.contains!==undefined&&typeof args.contains!=='string')throw Error('请提供文本搜索词')
-    const suffix=typeof args.format==='string'?'.'+args.format:undefined
+    const suffix=typeof args.format==='string'?'.'+args.format.trim().replace(/^\./,'').toLowerCase():undefined
     const contains=typeof args.contains==='string'?args.contains.toLowerCase():undefined
     const paths:string[]=[]
     for await (const path of workspacePaths(directory,prefix?prefix+'/':'')) {
@@ -116,6 +122,13 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
       return description
     }
     checkWriteAuthorization()
+    if(document.selection){
+      const {paragraph,text}=document.selection
+      const replacement=Array.isArray(args.replacements)&&args.replacements.length===1 ? args.replacements[0] : undefined
+      if(name!=='write_document'||args.text!==undefined||replacement?.paragraph!==paragraph||replacement?.match!==text){
+        throw Error('请只使用精确替换修改选中的文字')
+      }
+    }
     if(name==='open_document'){
       const path=workspaceRelativePath(args.path)
       if(!/\.(docx|md)$/i.test(path)||!access.workspace)throw Error('请选择工作区中的 .docx 或 .md 文件')

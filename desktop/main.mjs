@@ -3,6 +3,9 @@ import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {registerWorkspaceHandlers} from './workspace.mjs'
 import {registerImageExtension} from './image-extension.mjs'
+import {registerCodexImport} from './codex-import.mjs'
+import {registerPdfToWord} from './pdf-to-word.mjs'
+import {registerWordApproval} from './word-approval.mjs'
 import {maxWordPreviewBytes,renderWordPdf} from '../demos/file-diff/word-pdf.mjs'
 
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
@@ -32,6 +35,8 @@ function checkSender(event){
     ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
 }
 registerImageExtension(win,checkSender,registerWorkspaceHandlers(win,checkSender))
+registerPdfToWord(ipcMain,win,dialog,checkSender)
+registerWordApproval(ipcMain,checkSender,app.getPath('userData'))
 ipcMain.handle('word:preview-pdf',async (event,bytes)=>{
   checkSender(event)
   if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength) return {error:'conversion'}
@@ -45,10 +50,12 @@ function checkKeyRequest(event,value){
   if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))
     throw new Error('OS key encryption is unavailable')
 }
-ipcMain.handle('provider-key:protect',(event,key)=>{
+function protectProviderKey(event,key){
   checkKeyRequest(event,key)
   return safeStorage.encryptString(keyPrefix+key).toString('base64')
-})
+}
+ipcMain.handle('provider-key:protect',protectProviderKey)
+registerCodexImport(ipcMain,checkSender,protectProviderKey)
 ipcMain.handle('provider-key:read',(event,encrypted)=>{
   checkKeyRequest(event,encrypted)
   const key=safeStorage.decryptString(Buffer.from(encrypted,'base64'))

@@ -1,9 +1,31 @@
 const {contextBridge, ipcRenderer} = require('electron')
+let pdfConversionId = 0
 
 contextBridge.exposeInMainWorld('eiagentDesktop', {
   protectProviderKey: key => ipcRenderer.invoke('provider-key:protect', key),
   readProviderKey: encrypted => ipcRenderer.invoke('provider-key:read', encrypted),
+  codex: {
+    provider: () => ipcRenderer.invoke('codex:provider'),
+    skills: () => ipcRenderer.invoke('codex:skills'),
+    skill: id => ipcRenderer.invoke('codex:skill', id),
+  },
   previewWordPdf: bytes => ipcRenderer.invoke('word:preview-pdf', bytes),
+  wordApproval: {
+    read: task => ipcRenderer.invoke('word-approval:read', task),
+    save: (task, checkpoint) => ipcRenderer.invoke('word-approval:save', task, checkpoint),
+    decide: (task, id, decision) => ipcRenderer.invoke('word-approval:decide', task, id, decision),
+    clear: (task, id) => ipcRenderer.invoke('word-approval:clear', task, id),
+  },
+  convertPdfToWord: async (bytes, name, onProgress) => {
+    const requestId = ++pdfConversionId
+    const listener = (_, id, progress) => { if (id === requestId) onProgress(progress) }
+    ipcRenderer.on('pdf:word-progress', listener)
+    try {
+      return await ipcRenderer.invoke('pdf:convert-word', bytes, name, requestId)
+    } finally {
+      ipcRenderer.removeListener('pdf:word-progress', listener)
+    }
+  },
   images: {
     load: () => ipcRenderer.invoke('image-extension:load'),
     importSkill: () => ipcRenderer.invoke('image-extension:import-skill'),
@@ -13,6 +35,7 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     cancel: id => ipcRenderer.invoke('image-extension:cancel', id),
   },
   workspace: {
+    code: (id,name,args) => ipcRenderer.invoke('workspace:code',id,name,args),
     onChanged: callback => {
       const listener = (_, id, paths) => callback(id, paths)
       ipcRenderer.on('workspace:changed', listener)

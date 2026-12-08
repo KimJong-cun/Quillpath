@@ -1,6 +1,68 @@
 # EIagent 开发交接
 
-先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-003 的文档处理方案，以及现有界面和本地存储的验收条件。
+先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-004 的文档处理方案，以及现有界面和本地存储的验收条件。
+
+## Agent 执行记录（AGENT-001）
+
+[工具循环](../src/Providers.tsx)按模型轮次和批次位置记录每次调用。每次重试追加一次尝试，Word 审批恢复则更新原来的调用。[记录类型](../src/execution.ts)保存工具、状态、时间和简要失败原因。[回复面板](../src/ReplyActivity.tsx)在当前回复中显示记录，兼容旧消息的阶段文字。
+
+[对话存储](../src/desktopStorage.ts)通过 IndexedDB 保存执行记录，重启时将未结束的回复标为中断。需要审批的 Word 调用由已有 LangGraph 检查点恢复。待审稿、审批消费标记和工具成功状态在同一次对话事务中保存。
+
+2026 年 12 月 9 日，设置 `EIAGENT_TEST_WORD=1` 后运行 `npm.cmd test` 通过，`npm.cmd run check:deps` 与 `node tests/basic-ui.mjs` 通过。已查看浅色和暖色窄栏的实际执行记录。后续可通过 [桌面重启用例](../tests/word-approval-restart.mjs)复验工具状态、历史重试及审批恢复。
+
+## Word 审批断点恢复（DOC-005）
+
+已在 [package.json](../package.json) 和锁文件中安装 LangGraph.js 1.7.7 与 SQLite 检查点包 1.1.1。Windows x64 源码环境可在安装依赖后运行 `node node_modules/electron-builder/cli.js install-app-deps --platform win32 --arch x64`，为当前 Electron 准备 SQLite 原生模块。
+
+桌面进程通过 [word-approval.mjs](../desktop/word-approval.mjs) 把任务 ID 用作 LangGraph 的 `thread_id`，将 Word 建议的待审批调用及本轮工具上下文存入应用数据目录的 `word-approvals.sqlite`。审批节点通过 `interrupt()` 暂停，通过 `Command` 接收决定。[模型工具循环](../src/Providers.tsx)从该调用继续，[工作台](../src/main.tsx)复用审批卡并校验当前权限、供应商、工作区和稿件状态。待审稿与审批消费标记在同一次 IndexedDB 保存中提交，提交后清理检查点。此阶段的恢复范围是需要审批的 Word 建议。
+
+2026 年 12 月 9 日，[重启回归](../tests/word-approval-restart.mjs)在源码桌面版及 Electron Builder 生成的 Windows x64 解包程序上通过。用本机模拟供应商验证了恢复原审批参数、批准后只产生一份待审稿、批准已保存但页面尚未生成时继续执行、拒绝、切换到只读和磁盘原稿变更。设置 `EIAGENT_TEST_WORD=1` 后运行 `npm.cmd test` 通过，`npm.cmd run check:deps` 通过。
+
+## 工作台外观
+
+DATA-002 的设置加入独立 [Skills 页面](../src/ProviderSkills.tsx)。本机 Skill 可搜索、预览、按供应商启停，保存时把 Skill 文本和自定义提示词分别存储，对话请求时组合。已启用的 Skill 文件移除后，也能从设置中看见并停用。旧版直接追加的正文仍由用户在提示词里管理。已启用 Skill 纳入供应商备份。
+
+UI-001、UI-002 的工作台使用直线分栏、浅色和暖色实底、小圆角控件。侧栏以行式导航展示任务，预览与对话工具栏减少描边。设置改为左侧栏目导航、右侧内容与固定底栏。重新打开桌面版后可从「设置 → Skills」使用。
+
+通过 `npm.cmd test`、`npm.cmd run check:deps`、`node tests/basic-ui.mjs`、`node tests/providers.mjs` 和 `node tests/codex-import.mjs`。桌面回归使用模拟模型验证搜索、预览、多选、重载恢复和停用后请求内容。已查看浅色、暖色以及窄窗口的实际界面。
+
+`src/main.tsx` 和 `src/style.css` 恢复实色界面，外观只保留浅色和暖色，旧深色配置启动时回退到浅色。暖色降低了工作台、设置和预览纸面的亮度与饱和度。PDF 和快速 Word 预览只在显示时染色。基础界面回归通过，已查看暖色工作台和设置截图。
+
+## 文档审阅浮窗（DOC-002）
+
+2026 年 12 月 9 日，用户取消 Word 的固定前置自检。DOCX 内容核对和实际分页检查按当次任务要求执行。
+
+内嵌 Word 审阅从宿主接收浅色或暖色外观，选区按钮、修改弹窗和工具栏用实色，暖色纸面和差异高亮使用低饱和配色。嵌入版由工作台统一切换主题，独立 docx-diff 演示保留自己的主题设置。源码已同步到 `two-pane.patch`。
+
+Word 差异审阅支持在原稿或 AI 改良稿的同一段内选中文字，通过「让 AI 修改」提交指令。嵌入审阅页在 `demos/docx-diff/source/src/App.tsx` 获取选区，经 `src/DocumentReview.tsx` 的同源消息传给任务对话。`src/main.tsx` 和 `src/toolAccess.ts` 将文档工具限制在该建议的选中片段，生成的新改良稿仍与原稿比较。工具审批留在任务对话，拒绝或生成失败时保留旧建议。桌面回归使用模拟模型验证了选区提交、拒绝后重试、删除和草稿保留。后续可用真实论文检查复杂版式中可精确编辑的选区。
+
+同步滚动会在段落内容或版面变化后重新测量位置，两栏可滚动范围不同也能对齐顶部和底部，横向滚动不会触发纵向联动。Word 改动列表可拖动左侧分隔条调宽，浮窗可从标题栏最大化并恢复之前的尺寸。构建、依赖检查、scrollSync 单测和启用 Word 分页的桌面回归通过。
+
+Word 双栏可拖动中间分隔条调整宽度，支持方向键及双击恢复等宽。浮窗右下角增加常显缩放手柄并支持双击恢复默认尺寸。相关样式和审阅源码已同步到 [docx-diff 补丁](../demos/docx-diff/two-pane.patch)。构建、依赖检查和启用 Word 分页的桌面回归通过，验证了鼠标拖动、键盘调宽、窗口限位和双击复位，并查看了拖动后的实际界面。
+
+移除 [文档迭代](../src/DocumentIteration.tsx) 的底部编辑区。新建、修改和工具审批统一在[任务对话](../src/main.tsx)处理。「返回任务对话」会聚焦消息输入框。浮窗正文占满可用高度，收紧 Word 工具栏并突出「应用建议」。内嵌样式已同步到 [docx-diff 补丁](../demos/docx-diff/two-pane.patch)。
+
+`npm.cmd run build`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `node tests/document-tools.mjs` 通过。回归覆盖返回对话后聚焦、保留对话草稿、发送新建请求并授权，以及文档审阅、分页预览和导出。使用回归样稿查看了默认和缩小后的浮窗。
+
+## 项目清理
+
+2026 年 12 月 9 日，清理 48 个日志、6 张演示截图及两个独立演示构建目录，释放约 33.78 MiB。Word 审阅构建源码、分页和文本审阅运行时依赖仍在。执行 `npm.cmd run check:deps` 通过。
+
+## PDF 转 Word
+
+DOC-004 在 [PDF 预览](../src/Reader.tsx)加入「转为 Word」。[桌面转换入口](../desktop/pdf-to-word.mjs)调用本机 [PaddleOCR 脚本](../desktop/pdf-to-word.py)，用 PP-StructureV3 导出各页后合并为一个 DOCX，并在转换完成后显示保存对话框。Python 环境按[使用说明](usage.md#pdf-转-word)配置。
+
+PDF 预览已移除原 PDF 下载箭头。模型下载条采用当前模型文件的下载百分比，识别条采用已完成页数。加载缓存模型时显示准备状态。下载日志解析回归覆盖下载百分比及解压阶段切换。
+
+2026 年 12 月 9 日，用户确认 DOC-004 统一使用轻量模型，移除快速/完整模式切换。修改 desktop/pdf-to-word.py、desktop/pdf-to-word.mjs、desktop/preload.cjs、src/desktopStorage.ts、src/Reader.tsx 和 tests/pdf-to-word.mjs。采用 PP-DocLayout-M、PP-OCRv5_mobile_det、PP-OCRv5_mobile_rec、PP-LCNet_x1_0_textline_ori、SLANet_plus，合计约 58 MiB。表格复用整页 OCR 结果，禁用逐单元格重复识别、独立公式识别与区域分析。已下载全部所需模型并删除八个完整版大模型缓存，释放 1707.64 MiB。
+
+本轮 `npm.cmd run build`、`node tests/pdf-to-word.mjs`、`npm.cmd run check:deps` 通过。设置 `EIAGENT_TEST_OCR=1` 后运行 `node tests/pdf-to-word.mjs`，清理缓存前后均通过实际两页扫描 PDF 转换，耗时约 13 秒，核对中文正文、可编辑表格、英文单元格、源文件字节及识别进度。删除后未重新下载大模型。复杂论文的版面与公式仍需验证，Agent 自动复核尚未接入。
+
+## Windows 安装包
+
+PKG-001 使用 [electron-builder 配置](../electron-builder.yml)生成 Windows x64 安装程序。执行 `npm.cmd run package:win`，产物位于 `release/EIagent-Setup-0.1.0-x64.exe`。安装包包含 Electron、工作台、Word 双栏审阅和供 Windows 脚本宿主调用的分页脚本。AI 功能由使用者配置模型，精确分页调用本机 Microsoft Word。
+
+`npm.cmd run package:win` 和 `npm.cmd run check:deps` 已通过。通过安装程序将应用装到含中文及空格的临时路径，在已安装的程序上运行 [文档回归](../tests/document-tools.mjs)，验证启动、DOCX 审阅、导出和本机 Word 分页，随后验证卸载。安装程序当前无代码签名。下一步在没有 Node.js、Codex 和 Office 的干净 Windows 环境补验。
 
 ## Codex EI 写作插件
 
@@ -11,6 +73,8 @@
 在插件根目录执行 `python -m unittest discover -s tests -p test_topic_flow.py`，源包和安装包各通过 4 项测试。技能结构校验通过。直接调用安装包中的 Windows 钩子命令验证 PowerShell 和 CMD 都能处理模拟确认消息，并完成 Excel 导出和定题。 `codex plugin list --marketplace paper-tools-local` 显示 2.2.0 已安装并启用。EIagent 的 `npm.cmd run check:deps` 通过。尚未在交互会话中信任选题钩子并以真实选题完成一轮。下次在 Codex 使用 `/hooks` 检查并信任该插件的 `UserPromptSubmit` 钩子。
 
 ## 开发状态
+
+DATA-002 在[供应商设置](../src/Providers.tsx)加入本机 Codex 配置和 Skill 扫描入口。[桌面导入](../desktop/codex-import.mjs)使用 `smol-toml` 读取当前模型供应商，将可用的 API 密钥交给原有系统加密存储。更改地址会清除待导入密钥。Skill 从本机用户目录和插件缓存扫描，选中后可把说明文本加入系统提示词。通过 `npm.cmd test`、`npm.cmd run check:deps` 和 `node tests/codex-import.mjs`。本机配置已验证能识别模型、地址和密钥，实际供应商的 Chat Completions 接口未联调。
 
 DOC-002 在[任务输入框上方](../src/main.tsx)列出待审文件，每份可独立保留或撤销。Word 和 Markdown 复用现有审阅与工作稿保存流程。授权文本由 [工具](../src/toolAccess.ts)生成当次会话内的待审稿，保留时核验权限及磁盘内容后写入。通过 `npm.cmd test`、`npm.cmd run check:deps` 和 `node tests/write-approval.mjs`。桌面文档回归覆盖多文件列表、差异入口和保留撤销，文本回归使用模拟选择器和浏览器文件流验证保留、撤销、磁盘冲突及写入期间撤权。原生桌面选档仍待实测。
 
@@ -168,3 +232,22 @@ UI-003 和 UI-004 已更新。[DOCX 预览](../src/FilePreview.tsx)保留预览�
 DATA-003 已实现。[桌面工作空间](../desktop/workspace.mjs)把最近一次确认选择的目录保存到本机应用数据。[文件栏](../src/main.tsx)启动时自动恢复目录，目录无法访问时提示重选。
 
 通过 npm.cmd test 和 npm.cmd run check:deps。Electron 回归模拟系统目录选择器返回值，验证了实际重启、切换目录、取消选择、空目录、移动目录后的提示，以及恢复后展开子目录和预览 Word 与图片。产物已重新构建，通过 [EIagent.cmd](../EIagent.cmd) 重开应用即可体验。
+
+## 研究工作台界面（UI-001 至 UI-004）
+
+调整 src/style.css 的工作台、任务、对话输入、设置及预览控件，采用浅灰侧栏、白色阅读区域和蓝色选中态。tests/basic-ui.mjs 增加任务字号、操作按钮边界、设置滚动和两处分隔线拖动时关闭按钮的位置回归。
+
+已通过 npm.cmd test、node tests/basic-ui.mjs、node tests/workspace.mjs、node tests/providers.mjs 和 node tests/codex-import.mjs。已重建桌面前端；退出并重开 EIagent.cmd 可查看。
+UI-001、UI-002、UI-004：src/main.tsx 和 src/style.css 将顶部设置、布局和分栏关闭入口改为圆形，文字操作使用胶囊形；移除对话中重复的应用标识。tests/basic-ui.mjs 验证圆形按钮实际尺寸及分栏拖动。npm.cmd test、node tests/basic-ui.mjs 和 npm.cmd run check:deps 已通过。重新打开桌面应用即可查看。
+UI-001、UI-002：src/style.css 统一下拉弹层、分栏圆角与标题排版，src/main.tsx 精简标题和占位提示。tests/basic-ui.mjs 验证实际打开的权限选项、选择与 Esc 返回焦点。npm.cmd test、basic-ui、providers、workspace 回归通过，另在 Electron 桌面窗口验证选择只读及弹层圆角 14px。
+UI-003：项目文件区恢复紧凑无边框树形行，输入工具栏改用回形针和打开的书本图标。相关文件为 src/main.tsx、src/style.css 和 tests/basic-ui.mjs。npm.cmd run build、node tests/basic-ui.mjs、node tests/workspace.mjs 均通过。
+对话输入区：src/Providers.tsx 与 src/style.css 将模型、思考等级及历史字符限制改为单行彩色控件，空值显示用途。node tests/providers.mjs 和 npm.cmd run build 均通过。
+UI-002：src/main.tsx 与 src/style.css 在布局菜单提供浅色、深色、暖色外观，并保存本机选择。tests/basic-ui.mjs 验证三种外观切换和刷新恢复。node tests/basic-ui.mjs、npm.cmd run build 已通过。
+UI-002：src/style.css 修正主题中的次要文字、任务动作、文件树焦点、下拉项及成功和错误提示配色。tests/basic-ui.mjs 增加深色标题和任务图标实色回归。node tests/basic-ui.mjs、npm.cmd run build 均通过。
+对话状态详情默认展开，点击状态行可收起。src/main.tsx、tests/basic-ui.mjs 已更新，浏览器回归和构建通过。
+
+## 桌面代码工具与 Word 快速预览（UI-003）
+
+desktop/coding.mjs、desktop/workspace.mjs、desktop/preload.cjs、src/workspaceFiles.ts 和 src/toolAccess.ts 接入工作区代码写入、本机进程启动、输出查询和停止；src/main.tsx 在授权窗口展示实际参数。src/FilePreview.tsx 在快速排版失败时尝试提取正文，并忽略 iframe 初始空白页的加载事件。tests/coding.mjs、tests/document-tools.mjs 和 tests/desktop-preview.mjs 覆盖代码执行与正文回退。
+
+npm.cmd test、npm.cmd run check:deps、node tests/coding.mjs 通过。用桌面聊天的模拟供应商调用创建并执行 Python 文件；另运行 Tk 窗口并检查其可见性。同名 Customer-Profile 论文的三个不同文件版本通过 Electron 正文和图片验证，现场失败原因尚未复现。当前 Python 未安装 pygame。退出旧进程后重新启动 EIagent.cmd 使用新工具。

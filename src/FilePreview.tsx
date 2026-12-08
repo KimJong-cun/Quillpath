@@ -52,6 +52,7 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
   const viewport = useRef<HTMLIFrameElement>(null)
   const [frame, setFrame] = useState<Document>()
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [plain, setPlain] = useState<string[]>()
   useLayoutEffect(() => {
     if (frame) frame.body.style.zoom = `${zoom}%`
   }, [frame, zoom])
@@ -99,14 +100,24 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
         (node.nodeName === 'STYLE' ? styles : content).appendChild(node)
       }
       if (!content.querySelector('.docx-wrapper > section')) {
-        setStatus('failed')
-        return
+        throw Error('缺少可显示的页面')
       }
       frame.head.append(styles)
       frame.body.replaceChildren(content)
       setStatus('ready')
     }
-    void render(frame).catch(() => {if (active) setStatus('failed')})
+    void render(frame).catch(async () => {
+      if (!active) return
+      try {
+        const {openWord, paragraphText} = await import('../demos/file-diff/compare.js')
+        const {paragraphs} = await openWord(await file.arrayBuffer())
+        const text = paragraphs.map(paragraphText)
+        if (active && text.some(line => line.trim())) setPlain(text)
+      } catch {
+        // An unreadable archive has neither a rendered page nor recoverable body text.
+      }
+      if (active) setStatus('failed')
+    })
     return () => {
       active = false
       frame.body.removeEventListener('click', stopLink)
@@ -114,12 +125,13 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
   }, [file, frame])
   return <>
     {status === 'loading' && <div className="pdfLoading loadingStatus" role="status">正在加载 Word 文档…</div>}
-    {status === 'failed' && <div className="filePreviewStatus" role="alert">无法预览此 Word 文档</div>}
+    {status === 'failed' && (plain ? <article className="webArticle" style={{zoom:zoom/100}}>
+      <small>正文预览 · 原版式未能载入</small>{plain.map((line,i)=><p key={i}>{line}</p>)}
+    </article> : <div className="filePreviewStatus" role="alert">无法预览此 Word 文档。请检查文件是否完整，或下载原稿打开。</div>)}
     <iframe ref={viewport} className="docxPreview" title="Word 文档预览" sandbox="allow-same-origin" srcDoc={docxFrame}
       hidden={status !== 'ready'} onLoad={event => {
         const document = event.currentTarget.contentDocument
         if (document?.URL === 'about:srcdoc') setFrame(document)
-        else setStatus('failed')
       }}/>
   </>
 }

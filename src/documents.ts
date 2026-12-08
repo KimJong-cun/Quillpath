@@ -17,6 +17,7 @@ export type DocumentAccess = {
   read(): DocumentDraft | undefined
   commit(expected: DocumentDraft | undefined, next: DocumentDraft): void
   observedSource?: DocumentSource
+  selection?: {paragraph: number, text: string}
 }
 
 export function sameDocumentSource(left?: DocumentSource, right?: DocumentSource) {

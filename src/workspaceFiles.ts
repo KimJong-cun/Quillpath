@@ -10,6 +10,7 @@ type DesktopWorkspace = {id: string, name: string, identity: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
 export type DesktopWorkspaceBridge = {
+  code(id:string,name:string,args:Record<string,unknown>):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   choose(): Promise<DesktopWorkspace | null>
   restore(): Promise<DesktopWorkspace | null>
