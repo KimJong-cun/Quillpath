@@ -4,6 +4,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {SourcePreview} from './SourcePreview'
 import {PreviewZoom, type Zoom} from './PreviewZoom'
+import {WordPagination} from './WordPagination'
 import type {WorkspaceFile} from './workspaceFiles'
 
 const textLimit = 256 * 1024
@@ -123,13 +124,14 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
   </>
 }
 
-export function FilePreview({source, onOpen, initialZoom, onZoom}: {
+export function FilePreview({source, onOpen, initialZoom, onZoom, showReadError}: {
   source: WorkspaceFile, onOpen: (url: string) => void,
-  initialZoom?: Zoom, onZoom: (zoom: Zoom) => void,
+  initialZoom?: Zoom, onZoom: (zoom: Zoom) => void, showReadError?: boolean,
 }) {
-  const [loaded, setLoaded] = useState<{file: File, url: string, content: Content}>()
-  const [error, setError] = useState(false)
+  const [loaded, setLoaded] = useState<{source: WorkspaceFile} &
+    ({file: File, url: string, content: Content} | {error: string})>()
   const [sourceMode, setSourceMode] = useState(false)
+  const [wordPagination, setWordPagination] = useState(false)
   const [zoom, setZoom] = useState<Zoom>(initialZoom ?? 'auto')
   const [fit, setFit] = useState(100)
   useEffect(() => {
@@ -139,17 +141,24 @@ export function FilePreview({source, onOpen, initialZoom, onZoom}: {
       const content = await readPreview(file)
       if (!active) return
       url = URL.createObjectURL(file)
-      setLoaded({file, url, content})
-    }).catch(() => {if (active) setError(true)})
+      setLoaded({source, file, url, content})
+    }).catch(error => {if (active) setLoaded({source,error: error instanceof Error ? error.message : ''})})
     return () => {
       active = false
       if (url) URL.revokeObjectURL(url)
     }
   }, [source])
 
-  if (error) return <div className="filePreviewStatus" role="alert">无法读取此文件</div>
-  if (!loaded) return <div className="pdfLoading loadingStatus" role="status">正在加载文件…</div>
+  if (loaded?.source !== source) return <div className="pdfLoading loadingStatus" role="status">正在加载文件…</div>
+  if ('error' in loaded) return <div className="filePreviewStatus" role="alert">{showReadError && loaded.error || '无法读取此文件'}</div>
   const {file, url, content} = loaded
+  if (content.kind === 'docx' && wordPagination) return <>
+    <div className="readerTools fileTools">
+      <button onClick={() => setWordPagination(false)}>返回快速预览</button>
+      <a aria-label="下载文件" download={file.name} href={url}><Download/></a>
+    </div>
+    <WordPagination file={file}/>
+  </>
   const percent = zoom === 'auto' ? fit : zoom
   const markdown = content.kind === 'text' && /\.(md|markdown)$/i.test(file.name)
   let view
@@ -171,6 +180,8 @@ export function FilePreview({source, onOpen, initialZoom, onZoom}: {
   }
   return <>
     <div className="readerTools fileTools">
+      {content.kind === 'docx' && window.eiagentDesktop &&
+        <button onClick={() => setWordPagination(true)}>Word 分页预览</button>}
       {markdown && <>
         <button aria-pressed={!sourceMode} onClick={() => setSourceMode(false)}>预览</button>
         <button aria-pressed={sourceMode} onClick={() => setSourceMode(true)}>源码</button>

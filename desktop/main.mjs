@@ -2,6 +2,8 @@ import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electro
 import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {registerWorkspaceHandlers} from './workspace.mjs'
+import {registerImageExtension} from './image-extension.mjs'
+import {maxWordPreviewBytes,renderWordPdf} from '../demos/file-diff/word-pdf.mjs'
 
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
 const dist=fileURLToPath(new URL('../dist/',import.meta.url))
@@ -29,7 +31,14 @@ function checkSender(event){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame
     ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
 }
-registerWorkspaceHandlers(win,checkSender)
+registerImageExtension(win,checkSender,registerWorkspaceHandlers(win,checkSender))
+ipcMain.handle('word:preview-pdf',async (event,bytes)=>{
+  checkSender(event)
+  if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength) return {error:'conversion'}
+  if(bytes.byteLength>maxWordPreviewBytes) return {error:'too-large'}
+  const {pdf,error}=await renderWordPdf(Buffer.from(bytes))
+  return pdf ? {pdf:new Uint8Array(pdf)} : {error}
+})
 function checkKeyRequest(event,value){
   checkSender(event)
   if(typeof value!=='string'||value.length>131072) throw new Error('Invalid provider key request')

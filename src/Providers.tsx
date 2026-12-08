@@ -1,9 +1,9 @@
-﻿import {useEffect,useRef,useState} from 'react'
+﻿import {useEffect,useId,useRef,useState} from 'react'
 import {readReplyStream,type Progress} from './replyStream'
 import {definitions,executeTool,isDocumentTool,isWriteTool,labels,type Access,type ToolName} from './toolAccess'
 
 type Options={effort?:string,history?:number}
-type Profile={id:string,name:string,base:string,model:string,notes?:string,prompt?:string,models?:string[],options?:Record<string,Options>,encryptedKey?:string}
+type Profile={id:string,name:string,base:string,model:string,notes?:string,prompt?:string,models?:string[],contextWindows?:Record<string,number>,options?:Record<string,Options>,encryptedKey?:string}
 export type Config={profiles:Profile[],active:string}
 const empty:Config={profiles:[],active:''}
 const store='eiagent.providers.v1'
@@ -48,14 +48,32 @@ function parseBackup(text:string) {
       notes:entry.notes,prompt:entry.prompt}
   }) as Omit<Profile,'id'>[]
 }
+function isContextWindow(value:unknown):value is number{
+  return typeof value==='number'&&Number.isSafeInteger(value)&&value>0
+}
+
+function modelContextWindow(profile:Profile){
+  const tokens=profile.contextWindows?.[profile.model]
+  return isContextWindow(tokens)?tokens.toLocaleString('zh-CN')+' tokens':undefined
+}
+
 export function ModelControls({profile,change}:{profile:Profile,change:(p:Profile)=>void}){
+  const modelId=useId()
+  const contextWindow=modelContextWindow(profile)
   const options=profile.options?.[profile.model]||{}
   function update(patch:Options){
     change({...profile,options:{...profile.options,[profile.model]:{...options,...patch}}})
   }
   return <div className="modelControls">
-    <label>模型<select aria-label="聊天模型" value={profile.model} onChange={e=>change({...profile,model:e.target.value})}>
-      {[...new Set([profile.model,...profile.models||[]])].map(id=><option key={id}>{id}</option>)}</select></label>
+    <div className="modelChoice">
+      <div className="modelCaption">
+        <label htmlFor={modelId}>模型</label>
+        {contextWindow&&<output aria-label="模型上下文窗口" title="模型上下文窗口">{contextWindow}</output>}
+      </div>
+      <select id={modelId} aria-label="聊天模型" value={profile.model} onChange={e=>change({...profile,model:e.target.value})}>
+        {[...new Set([profile.model,...profile.models||[]])].map(id=><option key={id}>{id}</option>)}
+      </select>
+    </div>
     <label>思考等级<select aria-label="思考等级" value={options.effort||''} onChange={e=>update({effort:e.target.value})}>
       <option value="">模型默认</option>{['none','minimal','low','medium','high','xhigh','max'].map(v=><option key={v}>{v}</option>)}</select></label>
     <label>历史上下文（字符）<input type="number" min="0" step="1" placeholder="不限" value={options.history??''}
@@ -70,7 +88,26 @@ export function readConfig():Config{
   }catch{}
   return empty
 }
-export async function requestReply(profile:Profile,messages:{role:string,content:string}[],signal:AbortSignal,progress:Progress,access:()=>Access,ask:(name:ToolName,args:Record<string,unknown>,current:Access,signal:AbortSignal)=>Promise<boolean>){
+type ConversationMessage={role:'user'|'assistant',content:string,pastedImages?:File[]}
+
+function imageDataUrl(file:File):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve(reader.result as string)
+    reader.onerror=()=>reject(Error('无法读取消息中的图片。'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function completionMessage({role,content,pastedImages}:ConversationMessage){
+  if(role!=='user'||!pastedImages?.length)return {role,content}
+  const images=await Promise.all(pastedImages.map(async file=>({
+    type:'image_url',image_url:{url:await imageDataUrl(file)},
+  })))
+  return {role,content:[...(content?[{type:'text',text:content}]:[]),...images]}
+}
+
+export async function requestReply(profile:Profile,messages:ConversationMessage[],signal:AbortSignal,progress:Progress,access:()=>Access,ask:(name:ToolName,args:Record<string,unknown>,current:Access,signal:AbortSignal)=>Promise<boolean>){
   const key=await providerKey(profile)
   if(!key)throw new Error('请在设置中重新输入此供应商的 API 密钥。')
   const options=profile.options?.[profile.model]
@@ -87,7 +124,11 @@ export async function requestReply(profile:Profile,messages:{role:string,content
     }
     messages=messages.slice(start)
   }
-  const history:unknown[]=profile.prompt?.trim()?[{role:'system',content:profile.prompt.trim()},...messages]:[...messages]
+  const history:unknown[]=profile.prompt?.trim()?[{role:'system',content:profile.prompt.trim()}]:[]
+  for(const message of messages){
+    signal.throwIfAborted()
+    history.push(await completionMessage(message))
+  }
   for(let round=0;round<8;round++){
   const tools=definitions(access())
   const res=await completion(profile.base,key,{
@@ -119,7 +160,7 @@ export async function requestReply(profile:Profile,messages:{role:string,content
         content=await executeTool(name,args,current,()=>{
           signal.throwIfAborted()
           if(current!==access())throw Error('工具权限已撤回')
-        })
+        },signal)
         if((name==='list_files'||name==='read_text')&&access().workspace!==current.workspace)throw Error('工作区已更改，请重新请求')
         if(!isWriteTool(name)&&!access().allowed.includes(name))throw Error('工具权限已撤回')
       }catch(e){content=e instanceof Error?e.message:'工具调用失败'}
@@ -199,9 +240,18 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
       if(!res.ok)throw Error('模型列表请求失败，HTTP '+res.status)
       const {data}=await res.json()
       if(!Array.isArray(data))throw Error('供应商返回的模型列表格式无法识别')
-      const ids=[...new Set<string>(data.map(m=>m?.id).filter(id=>typeof id==='string'&&id.trim()))].sort()
+      const models=new Set<string>()
+      const contextWindows=new Map<string,number>()
+      for(const model of data){
+        const id=model?.id
+        if(typeof id!=='string'||!id.trim())continue
+        models.add(id)
+        if(isContextWindow(model.context_length))contextWindows.set(id,model.context_length)
+      }
+      const ids=[...models].sort()
       if(!ids.length)throw Error('模型列表为空，可以手动填写模型 ID')
-      setP({...p,models:ids,model:p.model||ids[0]});setNotice('已加载 '+ids.length+' 个模型')
+      setP({...p,models:ids,contextWindows:Object.fromEntries(contextWindows),model:p.model||ids[0]})
+      setNotice('已加载 '+ids.length+' 个模型')
     }catch(e){setError(e instanceof TypeError?'无法获取模型，请检查地址、网络和跨域设置。':e instanceof Error?e.message:'加载失败')}
     finally{setLoading(false)}
   }
@@ -255,14 +305,15 @@ export function Providers({config,save,close}:{config:Config,save:(c:Config)=>Pr
     {!p.id&&<div className="presets"><small>从预设填写</small>{[
       {name:'OpenAI',base:'https://api.openai.com/v1'},
       {name:'本机 Ollama',base:'http://localhost:11434/v1'}
-    ].map(preset=><button type="button" key={preset.name} onClick={()=>{setP({...p,...preset,model:'',models:[],options:{}});setNotice('');setKey(preset.name==='本机 Ollama'?'ollama':'')}}>{preset.name}</button>)}</div>}
+    ].map(preset=><button type="button" key={preset.name} onClick={()=>{setP({...p,...preset,model:'',models:[],contextWindows:undefined,options:{}});setNotice('');setKey(preset.name==='本机 Ollama'?'ollama':'')}}>{preset.name}</button>)}</div>}
     <label>供应商名称<input required value={p.name} onChange={e=>setP({...p,name:e.target.value})}/></label>
-    <label>API 基础地址<input required type="url" placeholder="https://api.openai.com/v1" value={p.base} onChange={e=>{setP({...p,base:e.target.value,models:[]});setKey('');setNotice('')}}/></label>
+    <label>API 基础地址<input required type="url" placeholder="https://api.openai.com/v1" value={p.base} onChange={e=>{setP({...p,base:e.target.value,models:[],contextWindows:undefined});setKey('');setNotice('')}}/></label>
     {!!p.models?.length&&<label>已加载的模型<select value={p.models.includes(p.model)?p.model:''} onChange={e=>setP({...p,model:e.target.value})}>
       {!p.models.includes(p.model)&&<option value="" disabled>请选择模型</option>}
       {p.models.map(id=><option key={id} value={id}>{id}</option>)}
     </select></label>}
     <label>模型 ID<input required placeholder="可手动输入模型名称" value={p.model} onChange={e=>setP({...p,model:e.target.value})}/></label>
+    <label>模型上下文窗口<output aria-label="模型上下文窗口">{modelContextWindow(p)??'未知'}</output></label>
     <label>API 密钥<input required type="password" autoComplete="off" value={key} onChange={e=>setKey(e.target.value)}/></label>
     <button type="button" onClick={loadModels}>获取模型</button>
     <button type="button" onClick={testConversation}>测试对话</button>

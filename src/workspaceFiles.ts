@@ -1,14 +1,19 @@
 export type WorkspaceFile = {kind: 'file', name: string, getFile: (bounded?: boolean) => Promise<File>}
 export type WorkspaceDirectory = {
-  kind: 'directory', name: string, identity?: string, values: () => AsyncIterable<WorkspaceEntry>
+  kind: 'directory', name: string, identity?: string, desktopId?: string, values: () => AsyncIterable<WorkspaceEntry>
+  importItems?: (kind: WorkspaceImportKind) => Promise<WorkspaceImportResult | null>
 }
+export type WorkspaceImportKind = 'draft' | 'template' | 'reference' | 'library'
+type WorkspaceImportResult = {imported: string[], skipped: {path: string, reason: string}[]}
 type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
 type DesktopWorkspace = {id: string, name: string, identity: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
 export type DesktopWorkspaceBridge = {
+  onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   choose(): Promise<DesktopWorkspace | null>
   restore(): Promise<DesktopWorkspace | null>
+  importItems(id: string, kind: WorkspaceImportKind): Promise<WorkspaceImportResult | null>
   list(id: string, parts: string[]): Promise<{name: string, kind: WorkspaceEntry['kind']}[]>
   read(id: string, parts: string[], bounded?: boolean): Promise<DesktopFile>
   readAbsolute(path: string): Promise<DesktopFile>
@@ -30,7 +35,8 @@ export function desktopDirectory(bridge: DesktopWorkspaceBridge, workspace: Desk
       }
     }}
   }
-  return {...directory(workspace.name, []), identity: workspace.identity}
+  return {...directory(workspace.name, []), identity: workspace.identity, desktopId:workspace.id,
+    importItems: kind => bridge.importItems(workspace.id, kind)}
 }
 
 const directoryIdentities = new WeakMap<WorkspaceDirectory, string>()

@@ -63,11 +63,38 @@ try {
     await page.getByRole('button', {name: '查看工作稿'}).waitFor()
   }
   async function review(text, decision, word = false) {
+    const changes = page.getByRole('region', {name: '待审文件改动'})
+    await expect(changes.getByRole('button', {name: '保留', exact: true}).first()).toBeVisible()
+    await expect(changes.getByRole('button', {name: '撤销', exact: true}).first()).toBeVisible()
     await reviewButton(page.locator('.messages')).click()
     let reviewPanel = iteration
     if (word) {
       const frame = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
       await expect(frame.getByRole('region', {name: '原稿', exact: true})).toBeVisible({timeout: 45_000})
+      const resize = iteration.getByRole('button', {name: '调整文档窗口大小'})
+      const reviewFrame = iteration.locator('iframe[title="docx-diff Word 审阅"]')
+      const originalSize = await iteration.boundingBox()
+      const originalFrame = await reviewFrame.boundingBox()
+      async function dragResize(dx, dy) {
+        const grip = await resize.boundingBox()
+        const x = grip.x + grip.width / 2
+        const y = grip.y + grip.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + dx, y + dy, {steps: 5})
+        await page.mouse.up()
+      }
+      await dragResize(-54, -42)
+      const smaller = await iteration.boundingBox()
+      assert.ok(smaller.width < originalSize.width && smaller.height < originalSize.height)
+      const smallerFrame = await reviewFrame.boundingBox()
+      assert.ok(smallerFrame.width < originalFrame.width && smallerFrame.height < originalFrame.height)
+      await dragResize(85, 54)
+      const larger = await iteration.boundingBox()
+      assert.ok(larger.width > smaller.width && larger.height > smaller.height)
+      const viewport = await page.evaluate(() => ({width: innerWidth, height: innerHeight}))
+      assert.ok(larger.x >= 0 && larger.x + larger.width <= viewport.width)
+      assert.ok(larger.y >= 0 && larger.y + larger.height <= viewport.height)
       await expect(frame.getByRole('button', {name: '全部接受', exact: true})).toBeVisible()
       await expect(frame.getByTestId('changes-totals')).toContainText('待审阅')
       await expect(frame.getByRole('region', {name: 'AI 改良稿', exact: true})).toContainText(text)
@@ -124,7 +151,10 @@ try {
   await savedVersion.press('Escape')
   assert.deepEqual(await download(), {name: '笔记.md', bytes: Buffer.from('# 初稿\n')})
   assert.match(await run('write_document', {text: '# 拟修改\n'}), /待审阅/)
-  await review('拟修改', '放弃建议')
+  const composerChanges = page.getByRole('region', {name: '待审文件改动'})
+  await composerChanges.getByRole('button', {name:'撤销', exact:true}).click()
+  await expect(composerChanges).toHaveCount(0)
+  await expect(page.getByRole('button', {name:'查看已放弃的建议稿'})).toBeVisible()
   await expect(replies.last().getByRole('button', {name: '查看已放弃的建议稿'})).toContainText('已放弃')
   assert.match(await run('read_document', {}), /初稿/)
   await expect(reviewButton()).toHaveCount(0)
@@ -132,7 +162,8 @@ try {
   await importTemplate('结构.md', Buffer.from('# 模板标题\n\n## 摘要\n'))
   assert.match(await run('read_document', {}), /## 摘要/)
   assert.match(await run('write_document', {text: '# 模板标题\n\n## 摘要\n中文摘要\n'}), /待审阅/)
-  await review('中文摘要', '应用建议')
+  await composerChanges.getByRole('button', {name:'保留', exact:true}).click()
+  await expect(composerChanges).toHaveCount(0)
   assert.equal((await download()).bytes.toString(), '# 模板标题\n\n## 摘要\n中文摘要\n')
 
   const zip = new JSZip()
@@ -276,7 +307,8 @@ try {
   const batchA = reviewButton(batchReply).filter({hasText: '论文.docx'})
   const batchB = reviewButton(batchReply).filter({hasText: '补充.docx'})
   await expect(reviewButton(batchReply)).toHaveCount(2)
-  await batchB.click()
+  await expect(composerChanges.getByRole('listitem')).toHaveCount(2)
+  await composerChanges.getByRole('button', {name:'补充.docx', exact:true}).click()
   const batchFrame = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
   await expect(batchFrame.getByRole('region', {name: 'AI 改良稿', exact: true})).toContainText('补充单独的修改', {timeout: 45_000})
   const choice = iteration.getByLabel('选择待审阅文档')
@@ -289,6 +321,7 @@ try {
   await expect(batchA).toHaveCount(0)
   await expect(batchReply.getByRole('button', {name: '查看已应用文档'})).toContainText('论文.docx')
   await expect(batchB).toBeVisible()
+  await expect(composerChanges.getByRole('listitem')).toHaveCount(1)
   await review('补充单独的修改', '放弃建议', true)
   assert.doesNotMatch(await run('read_document', {}), /补充单独的修改/)
   assert.match(await run('open_document', {path: candidates[0]}), /已切换/)
@@ -296,8 +329,141 @@ try {
   assert.deepEqual(await readFile(wordPath), original)
   assert.deepEqual(await readFile(supplementPath), original)
 
+  const appliedCard = page.getByRole('button', {name:'查看已应用文档'}).filter({hasText:'论文交付/论文.docx'}).last()
+  const liveWord = savedVersion.frameLocator('iframe[title="Word 文档预览"]')
+  await appliedCard.click()
+  await expect(liveWord.getByText('论文单独的修改', {exact:true})).toBeVisible()
+  async function externalWord(title) {
+    const edited = await JSZip.loadAsync(original)
+    edited.file('word/document.xml', (await edited.file('word/document.xml').async('string')).replace('原始摘要', title))
+    await writeFile(wordPath, await edited.generateAsync({type:'nodebuffer'}))
+  }
+  await externalWord('磁盘手工修改')
+  await expect(liveWord.getByText('磁盘手工修改', {exact:true})).toBeVisible()
+  await savedVersion.getByRole('button', {name:'查看本轮存档'}).click()
+  await expect(liveWord.getByText('论文单独的修改', {exact:true})).toBeVisible()
+  await savedVersion.getByRole('button', {name:'关闭文档迭代'}).click()
+  await page.getByRole('button', {name:'查看工作稿'}).click()
+  await expect(page.frameLocator('iframe[title="Word 文档预览"]').getByText('磁盘手工修改', {exact:true})).toBeVisible()
+  assert.match(await run('read_document', {}), /磁盘手工修改/)
+  assert.match(await run('open_document', {path:candidates[0]}), /已切换/)
+  assert.match(await run('write_document', {text:'外部修改后的建议'}), /待审阅/)
+  await externalWord('待审期间又被修改')
+  await reviewButton().click()
+  const staleReview = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
+  await expect(staleReview.getByRole('region', {name:'原稿', exact:true})).toContainText('磁盘手工修改', {timeout:45_000})
+  await staleReview.getByRole('button', {name:'应用建议', exact:true}).click()
+  await expect(iteration.getByRole('alert')).toContainText('磁盘文件已修改')
+  await staleReview.getByRole('button', {name:'放弃建议', exact:true}).click()
+  await iteration.getByRole('button', {name:'关闭文档迭代'}).click()
+  assert.match(JSON.parse(await run('read_text',{path:candidates[0]})).text, /待审期间又被修改/)
+  await rm(wordPath)
+  await appliedCard.click()
+  await expect(savedVersion.getByRole('alert')).toContainText('已移动、删除或无法读取')
+  await writeFile(wordPath, original)
+  await expect(liveWord.getByText('论文单独的修改', {exact:true})).toBeVisible()
+  await savedVersion.getByRole('button', {name:'关闭文档迭代'}).click()
+
+  const notesPath = join(delivery,'说明.md')
+  assert.match(await run('open_document', {path:'论文交付/说明.md'}), /已切换/)
+  assert.match(await run('write_document', {text:'任务中的说明'}), /待审阅/)
+  await review('任务中的说明', '应用建议')
+  const notesCard = page.getByRole('button', {name:'查看已应用文档'}).filter({hasText:'说明.md'})
+  await writeFile(notesPath, '手工更新的说明')
+  await notesCard.click()
+  await expect(savedVersion.getByText('手工更新的说明', {exact:true})).toBeVisible()
+  await savedVersion.getByRole('button', {name:'关闭文档迭代'}).click()
+  assert.match(await run('write_document', {text:'依赖旧说明的新稿'}), /先重新读取/)
+  command = [
+    {name:'read_document', args:{}},
+    {name:'write_document', args:{text:'基于手工修改继续'}},
+  ]
+  await editor.fill('基于磁盘文件继续编辑')
+  await send.click()
+  await send.waitFor()
+  await review('基于手工修改继续', '放弃建议')
+
   await importTemplate('模板.docx', original)
   assert.match(await run('read_document',{}),/原始摘要/)
+
+  await page.getByRole('button', {name: '新建任务'}).click()
+  const formatted = await JSZip.loadAsync(original)
+  const formattedXml = (await formatted.file('word/document.xml').async('string')).replace('<w:sectPr>',
+    '<w:p><w:r><w:t>保留前缀</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>加粗</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>旧值</w:t></w:r><w:hyperlink w:anchor="details"><w:r><w:t>保留链接</w:t></w:r></w:hyperlink></w:p><w:sectPr>')
+  formatted.file('word/document.xml', formattedXml)
+  await importTemplate('混合格式.docx', await formatted.generateAsync({type:'nodebuffer'}))
+  const inspection = JSON.parse(await run('read_document', {})).paragraphs
+  assert.equal(inspection[0].editable, true)
+  assert.equal(inspection[1].tableCell, true)
+  assert.equal(inspection[2].editable, false)
+  assert.equal(inspection[2].exactMatch, true)
+  assert.match(await run('write_document', {replacements: [{paragraph: 3, text: '整段覆盖'}]}), /精确替换/)
+  assert.match(await run('write_document', {replacements: [{paragraph: 3, match: '前缀加粗', text: '越过格式'}]}), /跨越/)
+  assert.match(await run('write_document', {replacements: [{paragraph: 3, match: '不存在', text: '新值'}]}), /未找到/)
+  await expect(reviewButton()).toHaveCount(0)
+  assert.match(await run('write_document', {replacements: [
+    {paragraph: 2, match: '原值', text: '新值'},
+    {paragraph: 3, match: '加粗旧值', text: '加粗新值'},
+  ]}), /待审阅/)
+  await review('加粗新', '应用建议', true)
+  const exactXml = await (await JSZip.loadAsync((await download()).bytes)).file('word/document.xml').async('string')
+  const exactText = Array.from(exactXml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), ([, value]) => value).join('')
+  assert.match(exactText, /表格新值保留前缀加粗新值保留链接/)
+  assert.match(exactXml, /<w:hyperlink\b[^>]*w:anchor="details"/)
+  assert.ok(Array.from(exactXml.matchAll(/<w:r(?:\s[^>]*)?>(.*?)<\/w:r>/gs), ([, run]) => run)
+    .some(run => /<w:b[\s/>]/.test(run) && /<w:t\b[^>]*>[^<]*新/.test(run)))
+
+  await page.getByRole('button', {name: '新建任务'}).click()
+  const grouped = await JSZip.loadAsync(original)
+  const oldParagraph = 'Alpha remains unchanged through this sentence. Bravo remains unchanged through another sentence. Charlie finishes here.'
+  const newParagraph = 'Delta remains unchanged through this sentence. Echo remains unchanged through another sentence. Foxtrot finishes here.'
+  grouped.file('word/document.xml', (await grouped.file('word/document.xml').async('string')).replace('原始摘要', oldParagraph))
+  await importTemplate('段落审阅.docx', await grouped.generateAsync({type:'nodebuffer'}))
+  assert.match(await run('write_document', {replacements:[
+    {paragraph:1, text:newParagraph},
+    {paragraph:2, text:'表格更新'},
+  ]}), /待审阅/)
+  await reviewButton().click()
+  const groupedReview = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')
+  const groupedCards = groupedReview.getByTestId('changes-list').getByTestId('change-card')
+  await expect(groupedCards).toHaveCount(2, {timeout:45_000})
+  const paragraphCard = groupedCards.filter({hasText:'Alpha'})
+  await expect(paragraphCard).toContainText('Foxtrot')
+  const editedPanel = groupedReview.getByRole('region', {name:'AI 改良稿', exact:true})
+  assert.equal(await paragraphCard.locator('.change-card__removed').textContent(), 'Alpha\nBravo\nCharlie')
+  assert.equal(await paragraphCard.locator('.change-card__added').textContent(), 'Delta\nEcho\nFoxtrot')
+  const yellow = 'rgb(255, 237, 155)'
+  await expect(paragraphCard.locator('.change-card__added')).toHaveCSS('background-color', yellow)
+  const editedText = editedPanel.locator('.doc ins').filter({hasText:'Foxtrot'})
+  await expect(editedText).toHaveCSS('background-color', yellow)
+  await expect(editedText).toHaveCSS('text-decoration-line', 'none')
+  const originalText = groupedReview.getByRole('region', {name:'原稿', exact:true}).locator('.doc del').filter({hasText:'Charlie'})
+  await expect(originalText).toHaveCSS('background-color', yellow)
+  await expect(editedPanel.locator('.doc p span').filter({hasText:/^\s*finishes here\.$/}).first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await paragraphCard.getByRole('button',{name:'拒绝',exact:true}).click()
+  await expect(editedPanel.locator('del.change-rejected')).toHaveText(['Alpha','Bravo','Charlie'])
+  await paragraphCard.getByRole('button',{name:'接受',exact:true}).click()
+  await expect(editedPanel.locator('ins.change-accepted')).toHaveText(['Delta','Echo','Foxtrot'])
+  await paragraphCard.getByRole('button',{name:'撤销决定',exact:true}).click()
+  await expect(paragraphCard).toContainText('待审阅')
+  await expect(editedPanel.locator('ins.change-accepted, del.change-rejected')).toHaveCount(0)
+  await paragraphCard.getByRole('button',{name:'拒绝',exact:true}).click()
+  await groupedCards.filter({hasText:'格'}).getByRole('button',{name:'接受',exact:true}).click()
+  if (process.env.EIAGENT_TEST_WORD === '1') {
+    await groupedReview.getByRole('button',{name:'Word 分页预览',exact:true}).click()
+    await expect(iteration.getByLabel('PDF 第 1 页')).toHaveAttribute('data-ready', 'true', {timeout:40_000})
+    await iteration.getByRole('button',{name:'查看原稿',exact:true}).click()
+    await expect(iteration.getByLabel('PDF 第 1 页')).toHaveAttribute('data-ready', 'true', {timeout:40_000})
+    await iteration.getByRole('button',{name:'返回差异审阅',exact:true}).click()
+    await expect(editedPanel.locator('del.change-rejected')).toHaveText(['Alpha','Bravo','Charlie'])
+    await expect(reviewButton()).toHaveCount(1)
+  }
+  await groupedReview.getByRole('button',{name:'应用建议',exact:true}).click()
+  await expect(iteration.locator('iframe[title="docx-diff Word 审阅"]')).toHaveCount(0, {timeout:20_000})
+  await iteration.getByRole('button',{name:'关闭文档迭代'}).click()
+  const groupedResult = JSON.parse(await run('read_document', {})).paragraphs
+  assert.equal(groupedResult[0].text, oldParagraph)
+  assert.equal(groupedResult[1].text, '表格更新')
 
   await page.getByRole('button', {name: '新建任务'}).click()
   assert.match(await run('write_document', {name: '新建.docx', text: '中文新稿\n第二段'}), /待审阅/)
@@ -321,12 +487,55 @@ try {
   await send.click()
   await send.waitFor()
   await expect(reviewButton(replies.last())).toHaveCount(2)
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+    const connection = indexedDB.open('eiagent.conversations', 1)
+    connection.onerror = () => reject(connection.error)
+    connection.onsuccess = () => {
+      const database = connection.result
+      const request = database.transaction('history').objectStore('history').get('current')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const {tasks, index} = request.result
+        const draft = tasks[index].document
+        resolve([draft?.proposal, ...(draft?.other ?? []).map(work => work.proposal)]
+          .flatMap(proposal => proposal ? [proposal.after.name] : []))
+      }
+      database.close()
+    }
+  }))).toEqual(['补充.docx', '新建.docx'])
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const connection = indexedDB.open('eiagent.conversations', 1)
+    connection.onerror = () => reject(connection.error)
+    connection.onsuccess = () => {
+      const database = connection.result
+      const transaction = database.transaction('history', 'readwrite')
+      const store = transaction.objectStore('history')
+      const request = store.get('current')
+      request.onsuccess = () => {
+        const record = request.result
+        const cards = record.tasks.flatMap(task => task.messages.flatMap(message =>
+          message.reviewedDocuments ?? (message.reviewedDocument ? [message.reviewedDocument] : [])))
+        const legacyCard = cards.find(card => card.applied && card.path === '论文交付/说明.md')
+        if (!legacyCard?.source) {
+          transaction.abort()
+          return
+        }
+        delete legacyCard.source
+        store.put(record, 'current')
+      }
+      transaction.onabort = () => {database.close(); reject(new Error('无法构造旧版对话卡片'))}
+      transaction.oncomplete = () => {database.close(); resolve()}
+    }
+  }))
   await app.close()
+  const editedWhileClosed = await JSZip.loadAsync(original)
+  editedWhileClosed.file('word/document.xml', (await editedWhileClosed.file('word/document.xml').async('string')).replace('原始摘要', '关闭期间手工更新'))
+  await writeFile(supplementPath, await editedWhileClosed.generateAsync({type:'nodebuffer'}))
   app = await launch()
   const restored = await app.firstWindow()
   await expect(restored.getByRole('button', {name: '查看已应用文档'})).toContainText('新建.docx')
   await restored.getByRole('button', {name: '查看工作稿'}).click()
-  await expect(restored.frameLocator('iframe[title="Word 文档预览"]').getByText('原始摘要', {exact: true})).toBeVisible()
+  await expect(restored.frameLocator('iframe[title="Word 文档预览"]').getByText('关闭期间手工更新', {exact: true})).toBeVisible()
   const restoredEntries = reviewButton(restored.locator('.messages .reply').last())
   await expect(restoredEntries).toHaveCount(2)
   await restoredEntries.filter({hasText: '新建.docx'}).click()
@@ -336,6 +545,13 @@ try {
   await expect(restoredReview.getByRole('region', {name: '原稿', exact: true})).toContainText('第二段')
   await restoredIteration.getByLabel('选择待审阅文档').selectOption({label: '补充.docx'})
   await expect(restoredReview.getByRole('region', {name: 'AI 改良稿', exact: true})).toContainText('重启后仍可审阅补充', {timeout: 45_000})
+  await restoredIteration.getByRole('button', {name:'关闭文档迭代'}).click()
+  await restored.getByRole('button', {name:'多中心睡眠干预研究', exact:true}).click()
+  await restored.getByRole('button', {name:'查看已应用文档'}).filter({hasText:'说明.md'}).click()
+  const legacyVersion = restored.getByRole('dialog', {name:'文档版本'})
+  await expect(legacyVersion.getByText('手工更新的说明', {exact:true})).toBeVisible()
+  await legacyVersion.getByRole('button', {name:'查看本轮存档'}).click()
+  await expect(legacyVersion.getByText('任务中的说明', {exact:true})).toBeVisible()
   console.log('Document tool, template, review and export checks passed')
 } finally {
   await app?.close()

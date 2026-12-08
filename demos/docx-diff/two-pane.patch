@@ -1,9 +1,108 @@
+diff --git a/index.html b/index.html
+index 7ba3fa2..227b3b3 100644
+--- a/index.html
++++ b/index.html
+@@ -97,6 +97,15 @@
+         </div>
+       </div>
+     </div>
++    <script>
++      if ('%MODE%' === 'eiagent') {
++        document.documentElement.lang = 'zh-CN';
++        document.title = 'Word 审阅';
++        document.querySelector('.loading-modal').setAttribute('aria-label', '正在加载');
++        document.querySelector('.loading-modal__title').textContent = '正在加载…';
++        document.querySelector('.loading-modal__detail').textContent = '正在打开 Word 审阅';
++      }
++    </script>
+     <script type="module" src="/src/main.tsx"></script>
+   </body>
+ </html>
+diff --git a/package-lock.json b/package-lock.json
+index 3979559..9b18d6b 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -2401,6 +2401,20 @@
+         "darwin"
+       ]
+     },
++    "node_modules/@rollup/rollup-freebsd-arm64": {
++      "version": "4.64.8",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.64.8.tgz",
++      "integrity": "sha512-w+qZWfP/VUs2JJSP21pYXcF/aIcOpMfAKHb3t1Zs5mYgFA6SlU8YrsOLJlv1NMczLgNO596nfcgG8lJfTorYJQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ]
++    },
+     "node_modules/@rollup/rollup-freebsd-x64": {
+       "version": "4.64.8",
+       "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.64.8.tgz",
+@@ -2449,6 +2463,23 @@
+         "linux"
+       ]
+     },
++    "node_modules/@rollup/rollup-linux-arm64-gnu": {
++      "version": "4.64.8",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.64.8.tgz",
++      "integrity": "sha512-KBNMmyw4lPdL+2KtvE5vqODZRJgv7Y0Qg/v8uBL+i2KYLtAnfrvW6ukxZPO2lt6mfCOmvKJ1IcKAp3Smi3JpBQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
+     "node_modules/@rollup/rollup-linux-arm64-musl": {
+       "version": "4.64.8",
+       "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.64.8.tgz",
+@@ -2633,6 +2664,20 @@
+         "openbsd"
+       ]
+     },
++    "node_modules/@rollup/rollup-openharmony-arm64": {
++      "version": "4.64.8",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.64.8.tgz",
++      "integrity": "sha512-PCzS1Wd+SlZUBcdxZ8OZm68i0nhWMmIbIyVrykRJ8vbcK7aV/dyMEOTD9ZanbPryCjA8tQyA0YyvD3c3s/5zsQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ]
++    },
+     "node_modules/@rollup/rollup-win32-arm64-msvc": {
+       "version": "4.64.8",
+       "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.64.8.tgz",
 diff --git a/src/App.tsx b/src/App.tsx
-index 981a519..3afcdd4 100644
+index 981a519..ce4e0ae 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
-@@ -30,11 +30,10 @@ import { resolvedItemDecisions } from './model/resolved';
- import { buildReviewList, navigationOrder, nextUndecided, step } from './model/reviewList';
+@@ -1,3 +1,4 @@
++import { uiText } from './ui/uiText';
+ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+ import type { ChangeItem } from './model/changes';
+ import {
+@@ -27,14 +28,13 @@ import {
+   type RangeState,
+ } from './model/range';
+ import { resolvedItemDecisions } from './model/resolved';
+-import { buildReviewList, navigationOrder, nextUndecided, step } from './model/reviewList';
++import { buildReviewList, groupParagraphChanges, navigationOrder, nextUndecided, step } from './model/reviewList';
  import { savedFilesMatch, type ReviewState, type SavedReview } from './storage/reviewStore';
  import { ChangesList } from './ui/ChangesList';
 -import { ColumnsToggle } from './ui/ColumnsToggle';
@@ -15,7 +114,7 @@ index 981a519..3afcdd4 100644
  import { EngineStatus } from './ui/EngineStatus';
  import { ExportDialog, exportFailure, type ExportStatus } from './ui/ExportDialog';
  import { FileDropZones, type DocumentRole } from './ui/FileDropZones';
-@@ -42,12 +41,6 @@ import { InlineChangeCard } from './ui/InlineChangeCard';
+@@ -42,12 +42,6 @@ import { InlineChangeCard } from './ui/InlineChangeCard';
  import { LoadingModal } from './ui/LoadingModal';
  import { Outline } from './ui/Outline';
  import { CompareProgress, Progress } from './ui/Progress';
@@ -28,7 +127,7 @@ index 981a519..3afcdd4 100644
  import { RangeDialog, RangePickingBar, hasRange, rangeMessage } from './ui/RangeControl';
  import { ResumePrompt } from './ui/ResumePrompt';
  import { ThemeToggle } from './ui/ThemeToggle';
-@@ -58,7 +51,6 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
+@@ -58,7 +52,6 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
  import { useCompareSettings } from './ui/useCompareSettings';
  import { useExportSettings } from './ui/useExportSettings';
  import { useTheme } from './ui/theme';
@@ -36,7 +135,42 @@ index 981a519..3afcdd4 100644
  import { useViewSettings } from './ui/useViewSettings';
  import { useEngine } from './ui/useEngine';
  import { useAutoSave, useReviewStorage } from './ui/useReviewStorage';
-@@ -110,9 +102,6 @@ export function App() {
+@@ -81,22 +74,29 @@ type Confirmation =
+ 
+ const paragraphs = (count: number) => (count === 1 ? '1 paragraph' : `${count} paragraphs`);
+ 
+-export function App() {
++export function App({ embedded }: { embedded?: {
++  original: File;
++  edited: File;
++  decide: (apply: boolean, file?: File) => void;
++  paginate?: (file: File) => void;
++} } = {}) {
+   const { state: engineState, retry } = useEngine();
+   const engine = engineState.status === 'ready' ? engineState.engine : null;
+   const engineVersion = engineState.status === 'ready' ? engineState.version.docxodus : null;
+   useEffect(() => {
+-    if (engine) registerServiceWorker();
+-  }, [engine]);
++    if (engine && !embedded) registerServiceWorker();
++  }, [engine, embedded]);
+ 
+-  const [files, setFiles] = useState<{ original: File | null; edited: File | null }>({ original: null, edited: null });
++  const [files, setFiles] = useState<{ original: File | null; edited: File | null }>(
++    { original: embedded?.original ?? null, edited: embedded?.edited ?? null },
++  );
+   const comparisonState = useComparison(engine, files.original, files.edited);
+   const comparison = comparisonState.status === 'done' ? comparisonState.comparison : null;
+   // The live items, their texts, the index and the headings, with the reviewer's inline edits.
+   const edits = useEdits(comparison);
+   const items = edits.items;
+ 
+-  const { storage, markUnavailable } = useReviewStorage();
++  const { storage, markUnavailable } = useReviewStorage(embedded ? async () => null : undefined);
+   const store = storage.status === 'ready' ? storage.store : null;
+   const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
+   // The review saved by an earlier visit is offered once, before any file is chosen (FR-47).
+@@ -110,9 +110,6 @@ export function App() {
    const [settings, setSettings] = useCompareSettings();
    const [settingsOpen, setSettingsOpen] = useState(false);
    const [view, setView] = useViewSettings();
@@ -46,7 +180,7 @@ index 981a519..3afcdd4 100644
    const [theme, toggleTheme] = useTheme();
    const ignored = useSameSet(
      useMemo(() => (items && edits.itemTexts ? ignoredItems(items, edits.itemTexts, settings) : new Set<string>()), [items, edits.itemTexts, settings]),
-@@ -120,22 +109,13 @@ export function App() {
+@@ -120,22 +117,13 @@ export function App() {
  
    const [scrollLock, setScrollLock] = useState(true);
    const leftRef = useRef<HTMLDivElement>(null);
@@ -71,7 +205,7 @@ index 981a519..3afcdd4 100644
    const [review, dispatch] = useReducer(decisionsReducer, INITIAL_DECISIONS);
    const [currentItemId, setCurrentItemId] = useState<string | null>(null);
    /** The current change's card in the Edited's panel was closed; it comes back with the next selection (FR-28a). */
-@@ -147,10 +127,6 @@ export function App() {
+@@ -147,10 +135,6 @@ export function App() {
    const [rangeState, setRangeState] = useState<RangeState>(initialRange(null));
    const [picking, setPicking] = useState(false);
    const [rangeOpen, setRangeOpen] = useState(false);
@@ -82,7 +216,7 @@ index 981a519..3afcdd4 100644
    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
    /** The comment bubbles the reviewer closed in the Resolved column; not saved (FR-27c). */
    const [closedBubbles, setClosedBubbles] = useState<ReadonlySet<string>>(new Set());
-@@ -184,8 +160,6 @@ export function App() {
+@@ -184,8 +168,6 @@ export function App() {
      setCurrentItemId(null);
      setPicking(false);
      setRangeOpen(false);
@@ -91,7 +225,7 @@ index 981a519..3afcdd4 100644
      setConfirmation(null);
      setClosedBubbles(new Set());
    }
-@@ -265,90 +239,13 @@ export function App() {
+@@ -265,90 +247,13 @@ export function App() {
      () => (comparison ? outOfRangeBlocks(comparison.analysis.index, rangeState.endPoint, positions) : new Set<string>()),
      [comparison, rangeState, positions],
    );
@@ -182,7 +316,7 @@ index 981a519..3afcdd4 100644
    const requestRevertChange = useCallback(
      (itemId: string) => {
        const unid = revertable.get(itemId);
-@@ -357,9 +254,8 @@ export function App() {
+@@ -357,9 +262,8 @@ export function App() {
      [revertable],
    );
    const showReverts = (updates: BlockUpdate[]) => {
@@ -193,7 +327,7 @@ index 981a519..3afcdd4 100644
    };
  
    // The replay of a resumed review's edits, once the panels show its comparison. Nothing is
-@@ -369,7 +265,7 @@ export function App() {
+@@ -369,7 +273,7 @@ export function App() {
      if (!pendingEdits || editSession?.comparison !== pendingEdits.comparison) return;
      setPendingEdits(null);
      const { updates, skipped } = restoreEdits(pendingEdits.edits);
@@ -202,9 +336,108 @@ index 981a519..3afcdd4 100644
      if (skipped > 0) setResumeNotice(skippedEditsNotice(skipped));
    }, [pendingEdits, editSession, restoreEdits]);
  
-@@ -541,8 +437,7 @@ export function App() {
+@@ -413,11 +317,24 @@ export function App() {
+     [resolvedSides, positions, rangeState.endPoint],
+   );
+   const formatting = useMemo(() => formattingItems(items ?? [], range), [items, range]);
++  const paragraphs = useMemo(
++    () => groupParagraphChanges(reviewable, import.meta.env.MODE === 'eiagent'),
++    [reviewable],
++  );
++  const cardDecisions = useMemo(() => {
++    const decisions: Record<string, Decision> = {};
++    for (const [id, members] of paragraphs.members) {
++      const decision = review.decisions[id];
++      if (decision && members.every((member) => review.decisions[member] === decision)) decisions[id] = decision;
++    }
++    return decisions;
++  }, [paragraphs, review.decisions]);
+   const entries = useMemo(
+-    () => buildReviewList(reviewable, formattingShown ? formatting : [], formattingExpanded),
+-    [reviewable, formatting, formattingShown, formattingExpanded],
++    () => buildReviewList(paragraphs.cards, formattingShown ? formatting : [], formattingExpanded),
++    [paragraphs, formatting, formattingShown, formattingExpanded],
+   );
+   const order = useMemo(() => navigationOrder(entries), [entries]);
++  const cardById = useMemo(() => new Map(order.map((item) => [item.id, item])), [order]);
+   const itemById = useMemo(() => new Map((items ?? []).map((item) => [item.id, item])), [items]);
+   const labelById = useMemo(
+     () => new Map(entries.flatMap((entry) => (entry.type === 'item' ? [[entry.item.id, entry.label] as const] : []))),
+@@ -425,11 +342,11 @@ export function App() {
+   );
+   const totals = useMemo(
+     () => ({
+-      text: decisionTotals(reviewable, review.decisions),
++      text: decisionTotals(paragraphs.cards, cardDecisions),
+       formatting: formatting.length,
+       ignored: [...ignored].filter((id) => range.get(id) !== 'outOfRange').length,
+     }),
+-    [reviewable, formatting, ignored, range, review.decisions],
++    [paragraphs, cardDecisions, formatting, ignored, range],
+   );
+ 
+   /** Makes an item the current one; `reveal` scrolls the panels to it (not for a click in a panel). */
+@@ -449,8 +366,8 @@ export function App() {
+   const selectHeading = useCallback((unid: string) => revealBlock(scrollers(), unid, scrollController), [scrollers, scrollController]);
+ 
+   const decide = useCallback((itemId: string, decision: Decision | null) => {
+-    dispatch(decision === null ? { type: 'reset', itemId } : { type: 'set', itemId, decision });
+-  }, []);
++    dispatch({ type: 'decideParagraph', itemIds: paragraphs.members.get(itemId) ?? [itemId], decision });
++  }, [paragraphs]);
+ 
+   const setComment = useCallback((itemId: string, text: string | null) => dispatch({ type: 'setComment', itemId, text }), []);
+ 
+@@ -497,19 +414,20 @@ export function App() {
+   /** Decides the undecided reviewable items up to and including `itemId`; returns their ids. */
+   const decideUntil = useCallback(
+     (itemId: string, decision: Decision) => {
+-      const itemIds = idsUntil(reviewable, itemId).filter((id) => !(id in review.decisions));
+-      dispatch({ type: decision === 'accepted' ? 'acceptAllUndecided' : 'rejectAllUndecided', itemIds });
+-      return itemIds;
++      const cardIds = idsUntil(paragraphs.cards, itemId).filter((id) => !(id in cardDecisions));
++      const itemIds = cardIds.flatMap((id) => paragraphs.members.get(id) ?? [id]);
++      dispatch({ type: 'decideParagraph', itemIds, decision });
++      return cardIds;
+     },
+-    [reviewable, review.decisions],
++    [paragraphs, cardDecisions],
+   );
+ 
+   const onChangeClick = useCallback(
+     (itemIds: string[]) => {
+-      const selectable = itemIds.find((id) => order.some((item) => item.id === id));
++      const selectable = itemIds.map((id) => paragraphs.representative.get(id) ?? id).find((id) => cardById.has(id));
+       if (selectable !== undefined) select(selectable, false);
+     },
+-    [order, select],
++    [paragraphs, cardById, select],
+   );
+ 
+   const onShortcut = (action: ShortcutAction) => {
+@@ -517,7 +435,7 @@ export function App() {
+       setHelpOpen((open) => !open);
+       return;
+     }
+-    const current = currentItemId === null ? undefined : itemById.get(currentItemId);
++    const current = currentItemId === null ? undefined : cardById.get(currentItemId) ?? itemById.get(currentItemId);
+     if (action === 'next' || action === 'previous') {
+       const target = step(order, current ?? null, action === 'next' ? 1 : -1);
+       if (target !== null) select(target, true);
+@@ -532,17 +450,16 @@ export function App() {
+     let decided = [current.id];
+     if (action === 'acceptUntil' || action === 'rejectUntil') decided = decideUntil(current.id, decision);
+     else decide(current.id, decision);
+-    const next = nextUndecided(order, current.id, { ...review.decisions, ...Object.fromEntries(decided.map((id) => [id, decision])) });
++    const next = nextUndecided(order, current.id, { ...cardDecisions, ...Object.fromEntries(decided.map((id) => [id, decision])) });
+     if (next !== null) select(next, true);
+   };
+   useKeyboardShortcuts(onShortcut, comparison !== null && !settingsOpen);
+ 
+   // The current change's card in the Edited's panel (FR-28a): for a change the list shows, not while
    // picking the end point.
-   const cardItem = currentItemId === null ? undefined : itemById.get(currentItemId);
+-  const cardItem = currentItemId === null ? undefined : itemById.get(currentItemId);
++  const cardItem = currentItemId === null ? undefined : cardById.get(currentItemId);
    const cardLabel = cardItem && labelById.get(cardItem.id);
 -  // Hidden while editing: it would cover the text being edited.
 -  const showCard = view.inlineCard && !cardClosed && !picking && !editing && cardItem !== undefined && cardLabel !== undefined;
@@ -212,7 +445,15 @@ index 981a519..3afcdd4 100644
    useEffect(() => {
      if (!showCard) return;
      const onKey = (event: KeyboardEvent) => {
-@@ -582,12 +477,6 @@ export function App() {
+@@ -559,6 +476,7 @@ export function App() {
+   // The author last downloaded with, for this comparison: it wins over the Edited's own.
+   const [usedAuthor, setUsedAuthor] = useState<{ comparison: Comparison; author: string } | null>(null);
+   const [exportState, setExportState] = useState<ExportStatus>({ status: 'idle' });
++  const [applyError, setApplyError] = useState<string | null>(null);
+   const openExport = useCallback(() => {
+     setExportState({ status: 'idle' });
+     setExportOpen(true);
+@@ -582,12 +500,6 @@ export function App() {
    const requestFile = (role: DocumentRole, file: File) =>
      editedBlockIds.length > 0 ? setConfirmation({ type: 'file', role, file, count: editedBlockIds.length }) : setFile(role, file);
  
@@ -225,7 +466,80 @@ index 981a519..3afcdd4 100644
    const confirmAction = () => {
      const action = confirmation;
      setConfirmation(null);
-@@ -678,7 +567,7 @@ export function App() {
+@@ -618,11 +530,15 @@ export function App() {
+     }
+   };
+ 
+-  const download = async (current: Comparison, state: DecisionState, { undecided, author }: { undecided: UndecidedChoice; author: string }) => {
++  const download = async (current: Comparison, state: DecisionState, { undecided, author }: { undecided: UndecidedChoice; author: string },
++    deliver?: (file: File) => void) => {
+     if (!engine) return;
++    setApplyError(null);
+     // The Edited's own author is not remembered: it would pre-fill other documents' exports.
+-    setExportSettings({ undecided, author: author === current.result.editedAuthor ? exportSettings.author : author });
+-    setUsedAuthor({ comparison: current, author });
++    if (!deliver) {
++      setExportSettings({ undecided, author: author === current.result.editedAuthor ? exportSettings.author : author });
++      setUsedAuthor({ comparison: current, author });
++    }
+     setExportState({ status: 'running', startedAt: performance.now() });
+     try {
+       const liveItems = items ?? current.analysis.items;
+@@ -639,22 +555,49 @@ export function App() {
+         author,
+         edits: session?.patches(),
+       });
+-      saveDocx(bytes, reviewedFileName(current.editedName));
++      if (deliver && embedded) {
++        deliver(new File([bytes], embedded.edited.name, { type: DOCX_TYPE }));
++      } else {
++        saveDocx(bytes, reviewedFileName(current.editedName));
++      }
+       setExportState({ status: 'idle' });
+       setExportOpen(false);
+     } catch (error) {
+       const labels = new Map<string, string>();
+       for (const entry of buildReviewList(reviewable, formatting, true)) if (entry.type === 'item') labels.set(entry.item.id, entry.label);
+-      setExportState({ status: 'error', failure: exportFailure(error, items ?? current.analysis.items, labels) });
++      const failure = exportFailure(error, items ?? current.analysis.items, labels);
++      if (deliver) {
++        setApplyError(failure.details ?? failure.message);
++        setExportState({ status: 'idle' });
++      } else setExportState({ status: 'error', failure });
+     }
+   };
+ 
++  function finishWorkbenchReview(deliver: (file: File) => void) {
++    if (!comparison || !embedded) return;
++    setApplyError(null);
++    if (!editSession?.patches().length && rangeState.endPoint === null && Object.keys(review.comments).length === 0) {
++      // Reuse the exact input if review decisions leave either version intact.
++      if (review.formattingChoice === 'edited' && !Object.values(review.decisions).includes('rejected')) {
++        deliver(embedded.edited);
++        return;
++      }
++      if (ignored.size === 0 && paragraphs.cards.length > 0 && totals.text.rejected === paragraphs.cards.length &&
++        (totals.formatting === 0 || review.formattingChoice === 'original')) {
++        deliver(new File([embedded.original], embedded.edited.name, { type: DOCX_TYPE }));
++        return;
++      }
++    }
++    void download(comparison, review, { undecided: 'accept', author: comparison.result.editedAuthor ?? exportSettings.author }, deliver);
++  }
++
+   return (
+-    <main className="app">
++    <main className={embedded ? 'app app--embedded' : 'app'}>
+       <header className="app-header">
+-        <h1>docx-diff</h1>
++        <h1>{uiText("docx-diff", "Word 审阅")}</h1>
+         {comparison && (
+           <Toolbar
++            embedded={Boolean(embedded)}
+             original={files.original}
+             edited={files.edited}
+             onFile={requestFile}
+@@ -678,29 +621,39 @@ export function App() {
              navigationDisabled={order.length === 0}
              helpOpen={helpOpen}
              onHelpOpenChange={setHelpOpen}
@@ -233,8 +547,27 @@ index 981a519..3afcdd4 100644
 +            threeColumns={true}
            />
          )}
++        {embedded && (
++          <div className="toolbar" role="group" aria-label="提交审阅结果">
++            <button type="button" className="button button--primary" disabled={!comparison || exportState.status === 'running'}
++              onClick={() => finishWorkbenchReview(file => embedded.decide(true, file))}>应用建议</button>
++            {embedded.paginate && (
++              <button type="button" className="button" disabled={!comparison || exportState.status === 'running'}
++                onClick={() => finishWorkbenchReview(embedded.paginate!)}>Word 分页预览</button>
++            )}
++            <button type="button" className="button" disabled={exportState.status === 'running'}
++              onClick={() => embedded.decide(false)}>放弃建议</button>
++          </div>
++        )}
          <button
-@@ -691,9 +580,6 @@ export function App() {
+           type="button"
+           className="button button--icon"
+-          aria-label="Compare settings"
+-          title="Compare settings"
++          aria-label={uiText("Compare settings", "比较设置")}
++          title={uiText("Compare settings", "比较设置")}
+           onClick={() => setSettingsOpen(true)}
+         >
            <span aria-hidden="true">⚙</span>
          </button>
          <EngineStatus state={engineState} onRetry={retry} />
@@ -244,7 +577,23 @@ index 981a519..3afcdd4 100644
          <ThemeToggle theme={theme} onToggle={toggleTheme} />
        </header>
  
-@@ -719,47 +605,32 @@ export function App() {
++      {applyError && <p role="alert">无法生成审阅结果：{applyError}</p>}
+       <Notices
+         comparisonError={comparisonState.status === 'error' ? comparisonState.message : null}
+         inputsHadRevisions={comparison?.result.inputsHadRevisions ?? false}
+-        storageUnavailable={storage.status === 'unavailable' && !storageNoticeDismissed}
++        storageUnavailable={!embedded && storage.status === 'unavailable' && !storageNoticeDismissed}
+         onDismissStorage={() => setStorageNoticeDismissed(true)}
+         resumeNotice={resumeNotice}
+         onDismissResume={() => setResumeNotice(null)}
+@@ -714,52 +667,37 @@ export function App() {
+             <Outline entries={outline} outOfRangeBlocks={outsideBlocks} onSelect={selectHeading} onHide={() => setView({ outline: false })} />
+           ) : (
+             <div className="outline-rail">
+-              <button type="button" className="outline-rail__show" title="Show the outline" onClick={() => setView({ outline: true })}>
+-                Outline <span aria-hidden="true">»</span>
++              <button type="button" className="outline-rail__show" title={uiText("Show the outline", "展开目录")} onClick={() => setView({ outline: true })}>
++                {uiText('Outline', '目录')} <span aria-hidden="true">»</span>
                </button>
              </div>
            )}
@@ -300,7 +649,7 @@ index 981a519..3afcdd4 100644
                  resolved={side === 'resolved' ? resolved : undefined}
                  scrollQuietly={scrollController.scrollQuietly}
                  onPickParagraph={side === 'left' && picking ? pickParagraph : undefined}
-@@ -767,11 +638,11 @@ export function App() {
+@@ -767,15 +705,15 @@ export function App() {
                  onToggleComment={side === 'resolved' ? toggleBubble : undefined}
                  bubbles={
                    side === 'resolved' ? (
@@ -314,6 +663,714 @@ index 981a519..3afcdd4 100644
                      <InlineChangeCard
                        item={cardItem}
                        label={cardLabel}
+-                      decision={review.decisions[cardItem.id]}
++                      decision={cardDecisions[cardItem.id]}
+                       onDecide={decide}
+                       onDecideUntil={decideUntil}
+                       comment={review.comments[cardItem.id]}
+@@ -791,16 +729,18 @@ export function App() {
+           {view.changesList ? (
+             <ChangesList
+               entries={entries}
+-              decisions={review.decisions}
++              decisions={cardDecisions}
+               currentItemId={currentItemId}
+               onSelect={selectFromList}
+               onDecide={decide}
+               onDecideUntil={decideUntil}
+               comments={review.comments}
+               onComment={setComment}
+-              onDecideAllUndecided={(decision) =>
+-                dispatch({ type: decision === 'accepted' ? 'acceptAllUndecided' : 'rejectAllUndecided', itemIds: reviewable.map((item) => item.id) })
+-              }
++              onDecideAllUndecided={(decision) => {
++                const itemIds = paragraphs.cards.filter(({ id }) => !(id in cardDecisions))
++                  .flatMap(({ id }) => paragraphs.members.get(id) ?? [id]);
++                dispatch({ type: 'decideParagraph', itemIds, decision });
++              }}
+               formattingChoice={review.formattingChoice}
+               onFormattingChoice={(choice) => dispatch({ type: 'setFormattingChoice', choice })}
+               formattingShown={formattingShown}
+@@ -817,17 +757,17 @@ export function App() {
+               <button
+                 type="button"
+                 className="changes-rail__show"
+-                title="Show the changes list"
++                title={uiText("Show the changes list", "展开改动列表")}
+                 onClick={() => setView({ changesList: true })}
+               >
+-                <span aria-hidden="true">«</span> Changes · {totals.text.undecided} undecided
++                <span aria-hidden="true">«</span> {uiText(`Changes · ${totals.text.undecided} undecided`, `改动 · ${totals.text.undecided} 处待审阅`)}
+               </button>
+             </div>
+           )}
+         </div>
+       ) : comparisonState.status === 'running' ? (
+         <CompareProgress startedAt={comparisonState.startedAt} stage={comparisonState.stage ?? 'comparing'} />
+-      ) : (
++      ) : embedded ? null : (
+         <FileDropZones original={files.original} edited={files.edited} onFile={setFile} onSwap={swap} />
+       )}
+       {engineState.status === 'loading' && (
+@@ -909,9 +849,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+   const [title, label, text] = ((): [string, string, string] => {
+     switch (confirmation.type) {
+       case 'revertChange':
+-        return ['Revert your edit of this change?', 'Revert', undone];
++        return ['Revert your edit of this change?', uiText("Revert", "还原"), undone];
+       case 'revertParagraph':
+-        return ['Revert your edits in this paragraph?', 'Revert', undone];
++        return ['Revert your edits in this paragraph?', uiText("Revert", "还原"), undone];
+       case 'revertAll':
+         return [`Revert your edits in ${paragraphs(confirmation.count)}?`, 'Revert all', undone];
+       case 'swap':
+@@ -920,9 +860,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+         return ['Open another file?', 'Open', `Opening another file discards your edits in ${paragraphs(confirmation.count)}.`];
+       case 'range':
+         return [
+-          'Move the end point?',
+-          'Move the end point',
+-          `Your edits in ${paragraphs(confirmation.count)} will be outside the comparison range. Their changes won’t be offered for decision, and the export keeps the Original’s text there.`,
++          uiText('Move the end point?', '更改比较范围？'),
++          uiText('Move the end point', '更改范围'),
++          uiText(
++            `Your edits in ${paragraphs(confirmation.count)} will be outside the comparison range. Their changes won’t be offered for decision, and the export keeps the Original’s text there.`,
++            `你编辑过的 ${confirmation.count} 个段落将移出比较范围。导出时，这些段落会保留原稿内容。`,
++          ),
+         ];
+     }
+   })();
+@@ -946,13 +889,15 @@ function Notices(props: {
+     <div className="notices" aria-live="polite">
+       {comparisonError && (
+         <p className="notice notice--error" role="alert">
+-          The documents could not be compared: {comparisonError}
++          {uiText('The documents could not be compared:', '无法比较文档：')} {comparisonError}
+         </p>
+       )}
+       {props.inputsHadRevisions && (
+         <p className="notice notice--info">
+-          At least one of the documents already contained tracked changes. They were compared as if those changes had
+-          been accepted.
++          {uiText(
++            'At least one of the documents already contained tracked changes. They were compared as if those changes had been accepted.',
++            '输入文档包含修订，比较时按已接受这些修订处理。',
++          )}
+         </p>
+       )}
+       {props.resumeNotice && (
+@@ -974,7 +919,7 @@ function Notices(props: {
+ 
+ function DismissButton({ onClick }: { onClick: () => void }) {
+   return (
+-    <button type="button" className="notice__dismiss" aria-label="Dismiss" onClick={onClick}>
++    <button type="button" className="notice__dismiss" aria-label={uiText("Dismiss", "关闭提示")} onClick={onClick}>
+       ×
+     </button>
+   );
+diff --git a/src/index.css b/src/index.css
+index d80dcf9..a3d3967 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -1265,6 +1265,27 @@ body {
+   line-height: 1.4;
+ }
+ 
++.app--embedded {
++  --review-pending-bg: #ffed9b;
++  --review-pending-decoration: none;
++  --review-pending-border: none;
++  --review-accepted-bg: var(--accept-bg);
++}
++
++:root[data-theme='dark'] .app--embedded {
++  --review-pending-bg: #6a541a;
++}
++
++.app--embedded .change-card__text {
++  max-height: 12rem;
++  overflow: auto;
++  white-space: pre-wrap;
++}
++
++.app--embedded .change-card--undecided :is(.change-card__removed, .change-card__added, .change-card__moved) {
++  background: var(--review-pending-bg);
++}
++
+ .change-card__removed {
+   background: var(--change-del-bg);
+   text-decoration: line-through;
+diff --git a/src/main.tsx b/src/main.tsx
+index f7c32b7..0fe8ba7 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -3,8 +3,27 @@ import { createRoot } from 'react-dom/client';
+ import { App } from './App';
+ import './index.css';
+ 
+-createRoot(document.getElementById('root')!).render(
+-  <StrictMode>
+-    <App />
+-  </StrictMode>,
+-);
++const root = createRoot(document.getElementById('root')!);
++function render(embedded?: NonNullable<Parameters<typeof App>[0]>['embedded']) {
++  root.render(<StrictMode><App embedded={embedded} /></StrictMode>);
++}
++
++if (import.meta.env.MODE === 'eiagent' && window.parent !== window) {
++  function openReview(event: MessageEvent) {
++    if (event.source !== window.parent || event.origin !== window.location.origin) return;
++    const { type, before, after, canPaginate } = event.data ?? {};
++    if (type !== 'eiagent-word-review' || !(before instanceof File) || !(after instanceof File)) return;
++    window.removeEventListener('message', openReview);
++    render({
++      original: before,
++      edited: after,
++      decide: (apply, file) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file }, event.origin),
++      paginate: canPaginate === true
++        ? file => window.parent.postMessage({ type: 'eiagent-word-pagination', file }, event.origin)
++        : undefined,
++    });
++  }
++  window.addEventListener('message', openReview);
++} else {
++  render();
++}
+diff --git a/src/model/decisions.ts b/src/model/decisions.ts
+index a363630..f396293 100644
+--- a/src/model/decisions.ts
++++ b/src/model/decisions.ts
+@@ -25,6 +25,7 @@ export const INITIAL_DECISIONS: DecisionState = { decisions: {}, formattingChoic
+ export type DecisionAction =
+   | { type: 'set'; itemId: string; decision: Decision }
+   | { type: 'reset'; itemId: string }
++  | { type: 'decideParagraph'; itemIds: readonly string[]; decision: Decision | null }
+   /** Decides the undecided ones among `itemIds` (the reviewable items, see `reviewableItems`). */
+   | { type: 'acceptAllUndecided'; itemIds: readonly string[] }
+   | { type: 'rejectAllUndecided'; itemIds: readonly string[] }
+@@ -46,6 +47,14 @@ export function decisionsReducer(state: DecisionState, action: DecisionAction):
+       const { [action.itemId]: _removed, ...decisions } = state.decisions;
+       return { ...state, decisions };
+     }
++    case 'decideParagraph': {
++      const decisions = { ...state.decisions };
++      for (const id of action.itemIds) {
++        if (action.decision === null) delete decisions[id];
++        else decisions[id] = action.decision;
++      }
++      return { ...state, decisions };
++    }
+     case 'acceptAllUndecided':
+     case 'rejectAllUndecided': {
+       const decision: Decision = action.type === 'acceptAllUndecided' ? 'accepted' : 'rejected';
+diff --git a/src/model/reviewList.ts b/src/model/reviewList.ts
+index 0a9c68e..99232f5 100644
+--- a/src/model/reviewList.ts
++++ b/src/model/reviewList.ts
+@@ -8,6 +8,44 @@ export type ListEntry =
+   | { type: 'item'; item: ChangeItem; /** e.g. "12", or "F3" for a formatting item. */ label: string }
+   | { type: 'formatting-group'; count: number };
+ 
++export function groupParagraphChanges(items: readonly ChangeItem[], enabled: boolean) {
++  const byAnchor = new Map<string, ChangeItem[]>();
++  const groups: ChangeItem[][] = [];
++  for (const item of items) {
++    const anchor = enabled && item.anchors.length === 1 ? item.anchors[0] : undefined;
++    const group = anchor === undefined ? undefined : byAnchor.get(anchor);
++    if (group) group.push(item);
++    else {
++      const next = [item];
++      groups.push(next);
++      if (anchor !== undefined) byAnchor.set(anchor, next);
++    }
++  }
++  const representative = new Map<string, string>();
++  const members = new Map<string, string[]>();
++  const cards = groups.map((group) => {
++    const first = group[0]!;
++    const ids = group.map((item) => item.id);
++    members.set(first.id, ids);
++    for (const id of ids) representative.set(id, first.id);
++    if (group.length === 1) return first;
++    const fragments = (side: 'removedText' | 'addedText') =>
++      group.map((item) => item[side]).filter(Boolean).join('\n');
++    return {
++      ...first,
++      kind: 'replaced' as const,
++      moveEdit: undefined,
++      removedText: fragments('removedText'),
++      addedText: fragments('addedText'),
++      wordDelta: group.reduce(({ removed, added }, item) => ({
++        removed: removed + item.wordDelta.removed,
++        added: added + item.wordDelta.added,
++      }), { removed: 0, added: 0 }),
++    };
++  });
++  return { cards, members, representative };
++}
++
+ /**
+  * The list entries. `reviewable` are the text items (see `reviewableItems`) and `formatting` the
+  * formatting items in range, each in document order.
+diff --git a/src/ui/ChangeCard.tsx b/src/ui/ChangeCard.tsx
+index b6ce980..e25edca 100644
+--- a/src/ui/ChangeCard.tsx
++++ b/src/ui/ChangeCard.tsx
+@@ -1,18 +1,19 @@
++import { uiText } from './uiText';
+ import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+ import type { ChangeItem, ChangeKind } from '../model/changes';
+ import type { Decision } from '../model/decisions';
+ import { DecisionButton } from './DecisionButton';
+ 
+ /** The tooltip of the buttons that revert one change's inline edit (the card's, the Edited panel's ↺). */
+-export const REVERT_LABEL = 'Revert my edit of this change';
++export const REVERT_LABEL = uiText("Revert my edit of this change", "还原我对此处改动的编辑");
+ 
+ export const KIND_LABELS: Record<ChangeKind, string> = {
+-  inserted: 'Inserted',
+-  deleted: 'Deleted',
+-  replaced: 'Replaced',
+-  formatting: 'Formatting',
+-  moved: 'Moved',
+-  paragraph: 'Paragraph break',
++  inserted: uiText("Inserted", "新增"),
++  deleted: uiText("Deleted", "删除"),
++  replaced: uiText("Replaced", "替换"),
++  formatting: uiText("Formatting", "格式"),
++  moved: uiText("Moved", "移动"),
++  paragraph: uiText("Paragraph break", "段落分隔"),
+ };
+ 
+ const MAX_TEXT = 160;
+@@ -22,6 +23,10 @@ export function truncate(text: string, max = MAX_TEXT): string {
+   return text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`;
+ }
+ 
++const desktopReview = import.meta.env.MODE === 'eiagent';
++const reviewText = (text: string) => desktopReview ? text : truncate(text);
++const beforeAfterSeparator = desktopReview ? '\n' : ' ';
++
+ /** A short one-line quote of an item's text, for naming it in a message. */
+ export function excerpt(item: ChangeItem): string {
+   const text = (item.removedText || item.addedText || item.text || '').replace(/¶/g, ' ').replace(/\s+/g, ' ').trim();
+@@ -31,13 +36,13 @@ export function excerpt(item: ChangeItem): string {
+ export function locationLabel(item: ChangeItem): string {
+   switch (item.location.scope) {
+     case 'footnote':
+-      return `Footnote ${item.location.noteId ?? ''}`.trim();
++      return uiText(`Footnote ${item.location.noteId ?? ''}`, `脚注 ${item.location.noteId ?? ''}`).trim();
+     case 'endnote':
+-      return `Endnote ${item.location.noteId ?? ''}`.trim();
++      return uiText(`Endnote ${item.location.noteId ?? ''}`, `尾注 ${item.location.noteId ?? ''}`).trim();
+     case 'table':
+-      return 'Table';
++      return uiText("Table", "表格");
+     case 'body':
+-      return 'Body';
++      return uiText("Body", "正文");
+   }
+ }
+ 
+@@ -115,9 +120,9 @@ export const ChangeCard = memo(function ChangeCard(props: Props) {
+         <span className={`change-card__kind change-card__kind--${item.kind}`}>{KIND_LABELS[item.kind]}</span>
+         <span className="change-card__location">{locationLabel(item)}</span>
+         <WordDelta {...item.wordDelta} />
+-        {!formatting && <span className="change-card__state">{decision === 'accepted' ? '✓ Accepted' : decision === 'rejected' ? '✗ Rejected' : 'Undecided'}</span>}
++        {!formatting && <span className="change-card__state">{decision === 'accepted' ? uiText("✓ Accepted", "✓ 已接受") : decision === 'rejected' ? uiText("✗ Rejected", "✗ 已拒绝") : uiText("Undecided", "待审阅")}</span>}
+         {onClose && (
+-          <button type="button" className="change-card__close" aria-label="Hide this card" title="Hide this card (Esc)" onClick={onClose}>
++          <button type="button" className="change-card__close" aria-label={uiText("Hide this card", "隐藏此卡片")} title={uiText("Hide this card (Esc)", "隐藏此卡片（Esc）")} onClick={onClose}>
+             ×
+           </button>
+         )}
+@@ -126,20 +131,20 @@ export const ChangeCard = memo(function ChangeCard(props: Props) {
+         {item.moveEdit ? (
+           // A move that carries edits: the wording at the source and at the destination.
+           <>
+-            <del className="change-card__removed">{truncate(item.moveEdit.from)}</del>{' '}
+-            <ins className="change-card__added">{truncate(item.moveEdit.to)}</ins>
++            <del className="change-card__removed">{reviewText(item.moveEdit.from)}</del>{beforeAfterSeparator}
++            <ins className="change-card__added">{reviewText(item.moveEdit.to)}</ins>
+           </>
+         ) : formatting || item.kind === 'moved' ? (
+-          <span className={item.kind === 'moved' ? 'change-card__moved' : undefined}>{truncate(item.text ?? '')}</span>
++          <span className={item.kind === 'moved' ? 'change-card__moved' : undefined}>{reviewText(item.text ?? '')}</span>
+         ) : (
+           <>
+-            {item.removedText && <del className="change-card__removed">{truncate(item.removedText)}</del>}
+-            {item.removedText && item.addedText && ' '}
+-            {item.addedText && <ins className="change-card__added">{truncate(item.addedText)}</ins>}
++            {item.removedText && <del className="change-card__removed">{reviewText(item.removedText)}</del>}
++            {item.removedText && item.addedText && beforeAfterSeparator}
++            {item.addedText && <ins className="change-card__added">{reviewText(item.addedText)}</ins>}
+           </>
+         )}
+       </div>
+-      {formatting && <div className="change-card__description">{item.description ?? 'Formatting changed'}</div>}
++      {formatting && <div className="change-card__description">{item.description ?? uiText("Formatting changed", "格式已更改")}</div>}
+       {!formatting && (
+         <div className="change-card__actions">
+           {(['accepted', 'rejected'] as const).map((value) => (
+@@ -168,7 +173,7 @@ export const ChangeCard = memo(function ChangeCard(props: Props) {
+                 onDecide(item.id, null);
+               }}
+             >
+-              Reset
++              {uiText("Reset", "撤销决定")}
+             </button>
+           )}
+           {onRevert && (
+@@ -182,7 +187,7 @@ export const ChangeCard = memo(function ChangeCard(props: Props) {
+                 onRevert(item.id);
+               }}
+             >
+-              <span aria-hidden="true">↺</span> Revert
++              <span aria-hidden="true">↺</span> {uiText('Revert', '还原')}
+             </button>
+           )}
+         </div>
+@@ -193,14 +198,14 @@ export const ChangeCard = memo(function ChangeCard(props: Props) {
+           <textarea
+             ref={commentRef}
+             className="change-card__comment-text"
+-            aria-label={`Comment on change ${label}`}
+-            placeholder="Comment for the exported document"
++            aria-label={uiText(`Comment on change ${label}`, `第 ${label} 处改动的批注`)}
++            placeholder={uiText("Comment for the exported document", "写入导出文档的批注")}
+             rows={2}
+             value={comment}
+             onChange={(event) => onComment(item.id, event.target.value)}
+           />
+           <button type="button" className="button button--small button--plain" onClick={() => onComment(item.id, null)}>
+-            Remove comment
++            {uiText("Remove comment", "移除批注")}
+           </button>
+         </div>
+       )}
+diff --git a/src/ui/ChangesList.tsx b/src/ui/ChangesList.tsx
+index 8571f04..ef9002a 100644
+--- a/src/ui/ChangesList.tsx
++++ b/src/ui/ChangesList.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useVirtualizer } from '@tanstack/react-virtual';
+ import { useEffect, useRef, useState } from 'react';
+ import type { Decision, FormattingChoice } from '../model/decisions';
+@@ -69,31 +70,34 @@ export function ChangesList(props: Props) {
+ 
+   const undecided = totals.text.undecided;
+   return (
+-    <aside className="changes" aria-label="Changes">
++    <aside className="changes" aria-label={uiText("Changes", "改动列表")}>
+       <div className="changes__bulk">
+         <button type="button" className="button button--accept" disabled={undecided === 0} onClick={() => setConfirm('accepted')}>
+-          Accept all
++          {uiText("Accept all", "全部接受")}
+         </button>
+         <button type="button" className="button button--reject" disabled={undecided === 0} onClick={() => setConfirm('rejected')}>
+-          Reject all
++          {uiText("Reject all", "全部拒绝")}
+         </button>
+         {totals.formatting > 0 && (
+           <button
+             type="button"
+             className="button"
+             aria-expanded={props.formattingShown}
+-            title={`${props.formattingShown ? 'Hide' : 'Show'} the formatting changes (${totals.formatting})`}
++            title={uiText(
++              `${props.formattingShown ? 'Hide' : 'Show'} the formatting changes (${totals.formatting})`,
++              `${props.formattingShown ? '隐藏' : '显示'}格式改动（${totals.formatting} 处）`,
++            )}
+             onClick={() => props.onFormattingShown(!props.formattingShown)}
+           >
+-            Fmt <span aria-hidden="true">{props.formattingShown ? '▾' : '▸'}</span>
++            {uiText('Fmt', '格式')} <span aria-hidden="true">{props.formattingShown ? '▾' : '▸'}</span>
+           </button>
+         )}
+-        <button type="button" className="button button--plain changes__hide" aria-label="Hide the changes list" title="Hide the changes list" onClick={props.onHide}>
++        <button type="button" className="button button--plain changes__hide" aria-label={uiText("Hide the changes list", "收起改动列表")} title={uiText("Hide the changes list", "收起改动列表")} onClick={props.onHide}>
+           »
+         </button>
+       </div>
+       <div ref={scrollerRef} className="changes__scroller" data-testid="changes-list">
+-        {entries.length === 0 && <p className="changes__empty">No changes to review.</p>}
++        {entries.length === 0 && <p className="changes__empty">{uiText("No changes to review.", "没有需要审阅的改动。")}</p>}
+         <div className="changes__inner" role="list" style={{ height: virtualizer.getTotalSize() }}>
+           {virtualizer.getVirtualItems().map((row) => {
+             const entry = entries[row.index]!;
+@@ -135,26 +139,31 @@ export function ChangesList(props: Props) {
+       </div>
+       <footer className="changes__totals" data-testid="changes-totals">
+         <div>
+-          {totals.text.total} text changes: {totals.text.accepted} accepted, {totals.text.rejected} rejected, {undecided} undecided
++          {uiText(
++            `${totals.text.total} text changes: ${totals.text.accepted} accepted, ${totals.text.rejected} rejected, ${undecided} undecided`,
++            `文字改动 ${totals.text.total} 处 · 已接受 ${totals.text.accepted} · 已拒绝 ${totals.text.rejected} · 待审阅 ${undecided}`,
++          )}
+         </div>
+         <div>
+-          {totals.formatting} formatting changes: {props.formattingChoice === 'edited' ? "the Edited's formatting" : "the Original's formatting"}
+-          {totals.ignored > 0 && <> · {totals.ignored} ignored</>}
++          {uiText(`${totals.formatting} formatting changes: `, `格式改动 ${totals.formatting} 处 · `)}
++          {props.formattingChoice === 'edited' ? uiText("the Edited's formatting", '使用改良稿格式') : uiText("the Original's formatting", '保留原稿格式')}
++          {totals.ignored > 0 && uiText(` · ${totals.ignored} ignored`, ` · 已忽略 ${totals.ignored}`)}
+         </div>
+       </footer>
+       {confirm && (
+         <ConfirmDialog
+-          title={confirm === 'accepted' ? 'Accept all changes?' : 'Reject all changes?'}
+-          confirmLabel={confirm === 'accepted' ? 'Accept all' : 'Reject all'}
++          title={confirm === 'accepted' ? uiText("Accept all changes?", "接受所有待审阅改动？") : uiText("Reject all changes?", "拒绝所有待审阅改动？")}
++          confirmLabel={confirm === 'accepted' ? uiText("Accept all", "全部接受") : uiText("Reject all", "全部拒绝")}
+           onConfirm={() => {
+             props.onDecideAllUndecided(confirm);
+             setConfirm(null);
+           }}
+           onCancel={() => setConfirm(null)}
+         >
+-          This {confirm === 'accepted' ? 'accepts' : 'rejects'} the {undecided} undecided text{' '}
+-          {undecided === 1 ? 'change' : 'changes'}. Changes you already decided keep their decision; formatting follows the
+-          formatting choice.
++          {uiText(
++            `This ${confirm === 'accepted' ? 'accepts' : 'rejects'} the ${undecided} undecided text ${undecided === 1 ? 'change' : 'changes'}. Changes you already decided keep their decision; formatting follows the formatting choice.`,
++            `将${confirm === 'accepted' ? '接受' : '拒绝'} ${undecided} 处待审阅文字改动。已处理的改动保留原决定，格式沿用当前设置。`,
++          )}
+         </ConfirmDialog>
+       )}
+     </aside>
+@@ -176,14 +185,14 @@ function FormattingGroupHeader(props: {
+         aria-expanded={props.expanded}
+         onClick={() => props.onExpanded(!props.expanded)}
+       >
+-        <span aria-hidden="true">{props.expanded ? '▾' : '▸'}</span> Formatting changes ({props.count})
++        <span aria-hidden="true">{props.expanded ? '▾' : '▸'}</span> {uiText(`Formatting changes (${props.count})`, `格式改动（${props.count} 处）`)}
+       </button>
+       <fieldset className="formatting-group__choice">
+-        <legend className="visually-hidden">Formatting of the whole document</legend>
++        <legend className="visually-hidden">{uiText("Formatting of the whole document", "全文格式")}</legend>
+         {(
+           [
+-            ['original', "Keep the Original's formatting"],
+-            ['edited', "Use the Edited's formatting"],
++            ['original', uiText("Keep the Original's formatting", "保留原稿格式")],
++            ['edited', uiText("Use the Edited's formatting", "使用改良稿格式")],
+           ] as const
+         ).map(([value, label]) => (
+           <label key={value}>
+diff --git a/src/ui/CommentBubbles.tsx b/src/ui/CommentBubbles.tsx
+index bdfa12a..407a958 100644
+--- a/src/ui/CommentBubbles.tsx
++++ b/src/ui/CommentBubbles.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+ import { GAP, MARGIN } from './InlineChangeCard';
+ import { changeBox } from './reveal';
+@@ -168,8 +169,8 @@ export function CommentBubbles({ comments, closed, onClose, scrollerRef }: Props
+   return (
+     <>
+       {open.map(({ itemId, text }) => (
+-        <div key={itemId} slot={BUBBLE_SLOT} className="comment-bubble" data-item-id={itemId} data-testid="comment-bubble" role="note" aria-label="Comment">
+-          <button type="button" className="comment-bubble__close" aria-label="Hide comment" title="Hide comment" onClick={() => onClose(itemId)}>
++        <div key={itemId} slot={BUBBLE_SLOT} className="comment-bubble" data-item-id={itemId} data-testid="comment-bubble" role="note" aria-label={uiText("Comment", "批注")}>
++          <button type="button" className="comment-bubble__close" aria-label={uiText("Hide comment", "隐藏批注")} title={uiText("Hide comment", "隐藏批注")} onClick={() => onClose(itemId)}>
+             ×
+           </button>
+           <p className="comment-bubble__text">{text.trim()}</p>
+@@ -185,7 +186,7 @@ export function CommentBubbles({ comments, closed, onClose, scrollerRef }: Props
+  */
+ export function CommentsToggle({ comments, closed, onToggleAll }: { comments: readonly BubbleComment[]; closed: ReadonlySet<string>; onToggleAll: () => void }) {
+   const anyOpen = comments.some((comment) => !closed.has(comment.itemId));
+-  const label = comments.length === 0 ? 'No comments' : anyOpen ? 'Hide all comments' : 'Show all comments';
++  const label = comments.length === 0 ? uiText("No comments", "没有批注") : anyOpen ? uiText("Hide all comments", "隐藏全部批注") : uiText("Show all comments", "显示全部批注");
+   return (
+     <button
+       type="button"
+@@ -198,7 +199,7 @@ export function CommentsToggle({ comments, closed, onToggleAll }: { comments: re
+       <svg className="comments-toggle__icon" viewBox="0 0 16 14" width="12" height="11" aria-hidden="true">
+         <path d="M2 0h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7l-4 3v-3H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="currentColor" />
+       </svg>
+-      Comments
++      {uiText("Comments", "批注")}
+     </button>
+   );
+ }
+diff --git a/src/ui/CompareSettingsDialog.tsx b/src/ui/CompareSettingsDialog.tsx
+index 6f11806..72f9cb5 100644
+--- a/src/ui/CompareSettingsDialog.tsx
++++ b/src/ui/CompareSettingsDialog.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useRef } from 'react';
+ import type { CompareSettings } from '../model/equivalence';
+ import type { ViewSettings } from './useViewSettings';
+@@ -5,18 +6,18 @@ import type { ViewSettings } from './useViewSettings';
+ const OPTIONS: { key: keyof CompareSettings; label: string; hint: string }[] = [
+   {
+     key: 'ignoreQuotes',
+-    label: 'Ignore quote style',
+-    hint: 'Straight, curly, low („) and upper (”) quotes count as the same, single and double kept apart; so do three dots and the ellipsis (…).',
++    label: uiText("Ignore quote style", "忽略引号样式"),
++    hint: uiText("Straight, curly, low („) and upper (”) quotes count as the same, single and double kept apart; so do three dots and the ellipsis (…).", "直引号、弯引号、低位和高位引号视为等同，单引号和双引号仍有区别。三个句点与省略号也视为等同。"),
+   },
+   {
+     key: 'ignoreDashes',
+-    label: 'Ignore dash changes',
+-    hint: 'Hyphen, en dash (–), em dash (—) and minus count as the same.',
++    label: uiText("Ignore dash changes", "忽略横线差异"),
++    hint: uiText("Hyphen, en dash (–), em dash (—) and minus count as the same.", "连字符、短破折号（–）、长破折号（—）和减号视为等同。"),
+   },
+   {
+     key: 'ignoreWhitespace',
+-    label: 'Ignore whitespace changes',
+-    hint: 'Extra or missing spaces, tabs and line breaks, paragraph breaks and empty paragraphs.',
++    label: uiText("Ignore whitespace changes", "忽略空白差异"),
++    hint: uiText("Extra or missing spaces, tabs and line breaks, paragraph breaks and empty paragraphs.", "忽略空格、制表符、换行、段落分隔与空段落的增减。"),
+   },
+ ];
+ 
+@@ -47,10 +48,12 @@ export function CompareSettingsDialog({ settings, onChange, view, onViewChange,
+   return (
+     <div className="modal-backdrop" onClick={(event) => event.target === event.currentTarget && onClose()}>
+       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="compare-settings-title">
+-        <h2 id="compare-settings-title">Compare settings</h2>
++        <h2 id="compare-settings-title">{uiText("Compare settings", "比较设置")}</h2>
+         <p className="modal__intro">
+-          Ignored changes are shown as plain text, left out of the list of changes, and the download takes them as in the
+-          Edited document.
++          {uiText(
++            'Ignored changes are shown as plain text, left out of the list of changes, and the download takes them as in the Edited document.',
++            '忽略的改动会以普通文字显示，从改动列表中隐藏，导出时使用改良稿的内容。',
++          )}
+         </p>
+         {OPTIONS.map(({ key, label, hint }, i) => (
+           <label key={key} className="modal__option">
+@@ -66,19 +69,19 @@ export function CompareSettingsDialog({ settings, onChange, view, onViewChange,
+             </span>
+           </label>
+         ))}
+-        <h3 className="modal__section">Display</h3>
++        <h3 className="modal__section">{uiText("Display", "显示")}</h3>
+         <label className="modal__option">
+           <input type="checkbox" checked={view.inlineCard} onChange={(event) => onViewChange({ inlineCard: event.target.checked })} />
+           <span>
+-            Show the change card in the Edited document
+-            <small>The selected change's card, with Accept and Reject, appears under the change in the right panel.</small>
++            {uiText("Show the change card in the Edited document", "在 AI 改良稿中显示改动卡片")}
++            <small>{uiText("The selected change's card, with Accept and Reject, appears under the change in the right panel.", "选中改动后，在右栏对应位置显示可接受或拒绝的卡片。")}</small>
+           </span>
+         </label>
+         <label className="modal__option">
+           <input type="checkbox" checked={view.leftAligned} onChange={(event) => onViewChange({ leftAligned: event.target.checked })} />
+           <span>
+-            Align the text to the left, never justified
+-            <small>In all columns. Justified text reads poorly in narrow columns; centred and right-aligned text stays so.</small>
++            {uiText("Align the text to the left, never justified", "将两端对齐改为左对齐")}
++            <small>{uiText("In all columns. Justified text reads poorly in narrow columns; centred and right-aligned text stays so.", "两栏都生效，居中和右对齐的内容保留原有对齐方式。")}</small>
+           </span>
+         </label>
+         <label className="modal__option">
+@@ -88,16 +91,18 @@ export function CompareSettingsDialog({ settings, onChange, view, onViewChange,
+             onChange={(event) => onViewChange({ hideBlankParagraphs: event.target.checked })}
+           />
+           <span>
+-            Hide empty paragraphs
++            {uiText("Hide empty paragraphs", "隐藏空段落")}
+             <small>
+-              In all columns. Blank lines one document has and the other doesn't (e.g. spacing made with empty paragraphs)
+-              make the columns drift apart while scrolling.
++              {uiText(
++                "In all columns. Blank lines one document has and the other doesn't (e.g. spacing made with empty paragraphs) make the columns drift apart while scrolling.",
++                '两栏都生效，可减少两份文档空段落数量不同时的滚动错位。',
++              )}
+             </small>
+           </span>
+         </label>
+         <div className="modal__actions">
+           <button type="button" className="button" onClick={onClose}>
+-            Close
++            {uiText("Close", "关闭")}
+           </button>
+         </div>
+       </div>
+diff --git a/src/ui/ConfirmDialog.tsx b/src/ui/ConfirmDialog.tsx
+index 61a890b..c182e76 100644
+--- a/src/ui/ConfirmDialog.tsx
++++ b/src/ui/ConfirmDialog.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useId, useRef, type ReactNode } from 'react';
+ 
+ interface Props {
+@@ -28,7 +29,7 @@ export function ConfirmDialog({ title, confirmLabel, onConfirm, onCancel, childr
+         <p className="modal__intro">{children}</p>
+         <div className="modal__actions">
+           <button type="button" className="button" onClick={onCancel}>
+-            Cancel
++            {uiText("Cancel", "取消")}
+           </button>
+           <button ref={confirmButton} type="button" className="button button--primary" onClick={onConfirm}>
+             {confirmLabel}
+diff --git a/src/ui/DecisionButton.tsx b/src/ui/DecisionButton.tsx
+index 059ebf7..3c5fd96 100644
+--- a/src/ui/DecisionButton.tsx
++++ b/src/ui/DecisionButton.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+ import { createPortal } from 'react-dom';
+ import type { Decision } from '../model/decisions';
+@@ -17,8 +18,8 @@ interface Props {
+ }
+ 
+ const LABELS: Record<Decision, { verb: string; key: string }> = {
+-  accepted: { verb: 'Accept', key: 'a' },
+-  rejected: { verb: 'Reject', key: 'r' },
++  accepted: { verb: uiText("Accept", "接受"), key: 'a' },
++  rejected: { verb: uiText("Reject", "拒绝"), key: 'r' },
+ };
+ 
+ /**
+@@ -116,7 +117,7 @@ export function DecisionButton({ decision, pressed, onThis, onWithComment, onUnd
+         ref={arrowRef}
+         type="button"
+         className={`button button--small button--${variant} split-button__arrow`}
+-        aria-label={`More ${verb} options`}
++        aria-label={uiText(`More ${verb} options`, `更多${verb}选项`)}
+         aria-haspopup="menu"
+         aria-expanded={open}
+         onClick={(event) => {
+@@ -131,23 +132,23 @@ export function DecisionButton({ decision, pressed, onThis, onWithComment, onUnd
+           <div
+             ref={menuRef}
+             role="menu"
+-            aria-label={`${verb} options`}
++            aria-label={uiText(`${verb} options`, `${verb}选项`)}
+             className="split-button__menu"
+             onKeyDown={onMenuKeyDown}
+             // React events bubble through the portal to the card, which would select it.
+             onClick={(event) => event.stopPropagation()}
+           >
+             <button type="button" role="menuitem" tabIndex={-1} className="split-button__item" onClick={() => choose(onThis)}>
+-              {verb} this <kbd>{key}</kbd>
++              {uiText(`${verb} this`, `${verb}此处改动`)} <kbd>{key}</kbd>
+             </button>
+             <button type="button" role="menuitem" tabIndex={-1} className="split-button__item" onClick={() => choose(onWithComment)}>
+-              {verb} this with comment
++              {uiText(`${verb} this with comment`, `${verb}此处改动并添加批注`)}
+             </button>
+             <button type="button" role="menuitem" tabIndex={-1} className="split-button__item" onClick={() => choose(onUndecidedWithComment)}>
+-              Undecided with comment
++              {uiText("Undecided with comment", "暂不处理并添加批注")}
+             </button>
+             <button type="button" role="menuitem" tabIndex={-1} className="split-button__item" onClick={() => choose(onUntilHere)}>
+-              {verb} all undecided until here <kbd>{key.toUpperCase()}</kbd>
++              {uiText(`${verb} all undecided until here`, `${verb}截至此处的待审阅改动`)} <kbd>{key.toUpperCase()}</kbd>
+             </button>
+           </div>,
+           document.body,
 diff --git a/src/ui/DocumentPanel.tsx b/src/ui/DocumentPanel.tsx
 index 83d63b5..ee86926 100644
 --- a/src/ui/DocumentPanel.tsx
@@ -335,6 +1392,170 @@ index 83d63b5..ee86926 100644
        <div className="document-panel__header">
          <h2 className="document-panel__title" title={props.titleTooltip ?? title}>
            {title}
+diff --git a/src/ui/EngineStatus.tsx b/src/ui/EngineStatus.tsx
+index b2faafb..d53b33f 100644
+--- a/src/ui/EngineStatus.tsx
++++ b/src/ui/EngineStatus.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { Progress, formatSeconds } from './Progress';
+ import type { EngineState } from './useEngine';
+ 
+@@ -16,18 +17,18 @@ export function EngineStatus({ state, onRetry }: { state: EngineState; onRetry:
+     >
+       {state.status === 'loading' && <Progress startedAt={state.startedAt} stage={state.stage ?? 'loading-engine'} />}
+       {state.status === 'ready' && (
+-        <span title={`Loaded in ${formatSeconds(state.loadMs)} (.NET ${state.version.dotnet})`}>
+-          Engine ready · Docxodus {state.version.docxodus}
++        <span title={uiText(`Loaded in ${formatSeconds(state.loadMs)}`, `加载耗时 ${formatSeconds(state.loadMs)}`) + ` (.NET ${state.version.dotnet})`}>
++          {uiText('Engine ready', '引擎已就绪')} · Docxodus {state.version.docxodus}
+         </span>
+       )}
+       {state.status === 'error' && (
+         <>
+-          <span>The comparison engine could not be loaded: {state.message}</span>{' '}
++          <span>{uiText('The comparison engine could not be loaded:', '无法加载比较引擎：')} {state.message}</span>{' '}
+           <button type="button" onClick={onRetry}>
+-            Retry
++            {uiText("Retry", "重试")}
+           </button>{' '}
+           {/* Retry reuses this page's files; after a new version is published they are gone from the site. */}
+-          <span>If that fails too, reload the page.</span>
++          <span>{uiText("If that fails too, reload the page.", "如果仍然失败，请重新打开审阅界面。")}</span>
+         </>
+       )}
+     </div>
+diff --git a/src/ui/ExportDialog.tsx b/src/ui/ExportDialog.tsx
+index 69b3d8e..7b7d197 100644
+--- a/src/ui/ExportDialog.tsx
++++ b/src/ui/ExportDialog.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useId, useRef, useState } from 'react';
+ import { EngineError } from '../engine/client';
+ import { DEFAULT_AUTHOR } from '../engine/types';
+@@ -91,18 +92,18 @@ export function ExportDialog(props: Props) {
+   return (
+     <div className="modal-backdrop" onClick={(event) => !running && event.target === event.currentTarget && onCancel()}>
+       <div className="modal export-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+-        <h2 id={titleId}>Download the reviewed document</h2>
++        <h2 id={titleId}>{uiText("Download the reviewed document", "下载审阅后的文档")}</h2>
+         <fieldset className="export-dialog__group" disabled={running || undecided === 0}>
+           <legend>
+             {undecided === 0
+-              ? 'All text changes are decided.'
+-              : `${undecided} text ${undecided === 1 ? 'change is' : 'changes are'} undecided.`}
++              ? uiText("All text changes are decided.", "所有文字改动均已处理。")
++              : uiText(`${undecided} text ${undecided === 1 ? 'change is' : 'changes are'} undecided.`, `还有 ${undecided} 处文字改动待审阅。`)}
+           </legend>
+           {(
+             [
+-              ['accept', 'Accept undecided changes', 'They take the Edited text.'],
+-              ['reject', 'Reject undecided changes', "They keep the Original's text."],
+-              ['track', 'Keep undecided changes as tracked changes', 'Word shows them as tracked changes, to accept or reject there.'],
++              ['accept', uiText("Accept undecided changes", "接受待审阅改动"), uiText("They take the Edited text.", "使用 AI 改良稿的文字。")],
++              ['reject', uiText("Reject undecided changes", "拒绝待审阅改动"), uiText("They keep the Original's text.", "保留原稿的文字。")],
++              ['track', uiText("Keep undecided changes as tracked changes", "将待审阅改动保留为修订"), uiText("Word shows them as tracked changes, to accept or reject there.", "可在 Word 中逐条接受或拒绝这些修订。")],
+             ] as const
+           ).map(([value, label, hint]) => (
+             <label key={value} className="modal__option">
+@@ -117,12 +118,15 @@ export function ExportDialog(props: Props) {
+         {formattingCount > 0 && (
+           <fieldset className="export-dialog__group" disabled={running}>
+             <legend>
+-              Formatting ({formattingCount} {formattingCount === 1 ? 'change' : 'changes'}), for the whole document:
++              {uiText(
++                `Formatting (${formattingCount} ${formattingCount === 1 ? 'change' : 'changes'}), for the whole document:`,
++                `全文格式（${formattingCount} 处改动）`,
++              )}
+             </legend>
+             {(
+               [
+-                ['original', "Keep the Original's formatting"],
+-                ['edited', "Use the Edited's formatting"],
++                ['original', uiText("Keep the Original's formatting", "保留原稿格式")],
++                ['edited', uiText("Use the Edited's formatting", "使用改良稿格式")],
+               ] as const
+             ).map(([value, label]) => (
+               <label key={value} className="modal__option">
+@@ -139,7 +143,7 @@ export function ExportDialog(props: Props) {
+           </fieldset>
+         )}
+         <div className="export-dialog__author">
+-          <label htmlFor={authorId}>Author of the comments and tracked changes</label>
++          <label htmlFor={authorId}>{uiText("Author of the comments and tracked changes", "批注和修订的作者")}</label>
+           <input
+             id={authorId}
+             type="text"
+@@ -148,22 +152,33 @@ export function ExportDialog(props: Props) {
+             disabled={running}
+             onChange={(event) => setAuthor(event.target.value)}
+           />
+-          {editedAuthor !== null && author.trim() === editedAuthor && <small>As in the Edited document.</small>}
++          {editedAuthor !== null && author.trim() === editedAuthor && <small>{uiText("As in the Edited document.", "与改良稿中的作者一致。")}</small>}
+         </div>
+         <ul className="export-dialog__notes">
+           {ignored.count > 0 && (
+             <li data-testid="export-ignored">
+-              {ignored.count} {ignored.count === 1 ? 'change is' : 'changes are'} ignored by the compare settings and{' '}
+-              {ignored.count === 1 ? 'takes' : 'take'} the Edited text
+-              {ignored.decided > 0 &&
+-                `, except ${ignored.decided} that you decided before the setting was turned on: ${ignored.decided === 1 ? 'it keeps its' : 'they keep their'} decision`}
+-              .
++              {uiText(
++                `${ignored.count} ${ignored.count === 1 ? 'change is' : 'changes are'} ignored by the compare settings and ${ignored.count === 1 ? 'takes' : 'take'} the Edited text`,
++                `比较设置已忽略 ${ignored.count} 处改动，将使用改良稿的文字`,
++              )}
++              {ignored.decided > 0 && uiText(
++                `, except ${ignored.decided} that you decided before the setting was turned on: ${ignored.decided === 1 ? 'it keeps its' : 'they keep their'} decision`,
++                `，其中已处理的 ${ignored.decided} 处沿用原决定`,
++              )}
++              {uiText('.', '。')}
+             </li>
+           )}
+           {outOfRange && (
+             <li data-testid="export-out-of-range">
+-              The document after paragraph {outOfRange.endPoint} is outside the comparison range and keeps the Original's text
+-              {outOfRange.count > 0 && ` (${outOfRange.count} ${outOfRange.count === 1 ? 'change' : 'changes'} not applied)`}.
++              {uiText(
++                `The document after paragraph ${outOfRange.endPoint} is outside the comparison range and keeps the Original's text`,
++                `第 ${outOfRange.endPoint} 段之后超出比较范围，将保留原稿内容`,
++              )}
++              {outOfRange.count > 0 && uiText(
++                ` (${outOfRange.count} ${outOfRange.count === 1 ? 'change' : 'changes'} not applied)`,
++                `（${outOfRange.count} 处改动未应用）`,
++              )}
++              {uiText('.', '。')}
+             </li>
+           )}
+         </ul>
+@@ -177,7 +192,7 @@ export function ExportDialog(props: Props) {
+             <p>{status.failure.message}</p>
+             {status.failure.details && (
+               <details>
+-                <summary>Details</summary>
++                <summary>{uiText("Details", "详情")}</summary>
+                 <pre>{status.failure.details}</pre>
+               </details>
+             )}
+@@ -185,7 +200,7 @@ export function ExportDialog(props: Props) {
+         )}
+         <div className="modal__actions">
+           <button type="button" className="button" onClick={onCancel} disabled={running}>
+-            Cancel
++            {uiText("Cancel", "取消")}
+           </button>
+           <button
+             ref={downloadButton}
+@@ -194,7 +209,7 @@ export function ExportDialog(props: Props) {
+             onClick={() => props.onDownload({ undecided: choice, author: author.trim() })}
+             disabled={running}
+           >
+-            Download
++            {uiText("Download", "下载")}
+           </button>
+         </div>
+       </div>
 diff --git a/src/ui/FileDropZones.tsx b/src/ui/FileDropZones.tsx
 index 852b0be..10c4cb1 100644
 --- a/src/ui/FileDropZones.tsx
@@ -372,24 +1593,59 @@ index 852b0be..10c4cb1 100644
    );
  }
 diff --git a/src/ui/HelpPopover.tsx b/src/ui/HelpPopover.tsx
-index 7aa8de7..6ccd384 100644
+index 7aa8de7..47d9ece 100644
 --- a/src/ui/HelpPopover.tsx
 +++ b/src/ui/HelpPopover.tsx
-@@ -1,5 +1,4 @@
+@@ -1,5 +1,5 @@
++import { uiText } from './uiText';
  import { useCallback, useRef } from 'react';
 -import { EditingHelp } from './EditingHelp';
  import { Legend } from './Legend';
  import { usePopoverDismiss } from './usePopoverDismiss';
  import { SHORTCUTS } from './useKeyboardShortcuts';
-@@ -53,12 +52,9 @@ export function HelpPopover({ open, onOpenChange, threeColumns }: Props) {
-           <h2>Colours</h2>
+@@ -24,8 +24,8 @@ export function HelpPopover({ open, onOpenChange, threeColumns }: Props) {
+       <button
+         type="button"
+         className="button button--icon"
+-        aria-label="Help"
+-        title="Help"
++        aria-label={uiText("Help", "帮助")}
++        title={uiText("Help", "帮助")}
+         aria-expanded={open}
+         aria-controls="help-popover"
+         onClick={() => onOpenChange(!open)}
+@@ -33,15 +33,15 @@ export function HelpPopover({ open, onOpenChange, threeColumns }: Props) {
+         <span aria-hidden="true">?</span>
+       </button>
+       {open && (
+-        <div id="help-popover" className="help__popover" role="dialog" aria-label="Help">
+-          <h2>Keyboard shortcuts</h2>
++        <div id="help-popover" className="help__popover" role="dialog" aria-label={uiText("Help", "帮助")}>
++          <h2>{uiText("Keyboard shortcuts", "键盘快捷键")}</h2>
+           <dl className="help__shortcuts">
+             {SHORTCUTS.map(({ keys, label }) => (
+               <div key={label}>
+                 <dt>
+                   {keys.map((key, i) => (
+                     <span key={key}>
+-                      {i > 0 && ' or '}
++                      {i > 0 && uiText(" or ", " 或 ")}
+                       <kbd>{KEY_NAMES[key] ?? key}</kbd>
+                     </span>
+                   ))}
+@@ -50,15 +50,12 @@ export function HelpPopover({ open, onOpenChange, threeColumns }: Props) {
+               </div>
+             ))}
+           </dl>
+-          <h2>Colours</h2>
++          <h2>{uiText("Colours", "颜色说明")}</h2>
            <Legend threeColumns={threeColumns} />
            <p className="help__note">
 -            Formatting changes are not marked in the panels; review them in the formatting group of the changes list (its Fmt button shows it). Accepted
 -            changes are dimmed with ✓, rejected ones with ✗.
 -            {threeColumns && ' The Resolved column shows the result: decided changes on yellow with ✓ or ✗, undecided ones dotted.'}
-+            Review formatting changes with the Fmt button in the changes list.
-+            {threeColumns && ' In the AI draft, pending changes are dotted, accepted changes show ✓, and rejected changes revert to the original with a red ✗.'}
++            {uiText("Review formatting changes with the Fmt button in the changes list.", "点击改动列表中的「格式」审阅格式改动。")}
++            {threeColumns && uiText(" In the AI draft, pending changes are dotted, accepted changes show ✓, and rejected changes revert to the original with a red ✗.", " AI 改良稿中，待审阅改动用虚线标记，已接受改动显示 ✓，已拒绝改动恢复原文并显示红色 ✗。")}
            </p>
 -          <h2>Editing</h2>
 -          <EditingHelp />
@@ -397,38 +1653,446 @@ index 7aa8de7..6ccd384 100644
        )}
      </div>
 diff --git a/src/ui/Legend.tsx b/src/ui/Legend.tsx
-index 650553b..44ecaef 100644
+index 650553b..3ad1bba 100644
 --- a/src/ui/Legend.tsx
 +++ b/src/ui/Legend.tsx
-@@ -13,10 +13,10 @@ export function Legend({ threeColumns }: { threeColumns: boolean }) {
+@@ -1,23 +1,24 @@
++import { uiText } from './uiText';
+ /** The highlight colours of the panels (FR-21), and in three-column view the Resolved column's marks. */
+ export function Legend({ threeColumns }: { threeColumns: boolean }) {
+   return (
+-    <ul className="legend" aria-label="Legend">
++    <ul className="legend" aria-label={uiText("Legend", "图例")}>
+       <li>
+-        <span className="legend__sample legend__sample--del">Deleted</span>
++        <span className="legend__sample legend__sample--del">{uiText("Deleted", "删除")}</span>
+       </li>
+       <li>
+-        <span className="legend__sample legend__sample--ins">Inserted</span>
++        <span className="legend__sample legend__sample--ins">{uiText("Inserted", "新增")}</span>
+       </li>
+       <li>
+-        <span className="legend__sample legend__sample--move">Moved</span>
++        <span className="legend__sample legend__sample--move">{uiText("Moved", "移动")}</span>
        </li>
        {threeColumns && (
          <>
 -          <li title="In the Resolved column">
 -            <span className="legend__sample legend__sample--decided">Decided</span>
-+          <li title="In the AI draft">
-+            <span className="legend__sample legend__sample--decided">Accepted</span>
++          <li title={uiText("In the AI draft", "在 AI 改良稿中")}>
++            <span className="legend__sample legend__sample--decided">{uiText("Accepted", "已接受")}</span>
            </li>
 -          <li title="In the Resolved column">
-+          <li title="In the AI draft">
-             <span className="legend__sample legend__sample--pending">Undecided</span>
+-            <span className="legend__sample legend__sample--pending">Undecided</span>
++          <li title={uiText("In the AI draft", "在 AI 改良稿中")}>
++            <span className="legend__sample legend__sample--pending">{uiText("Undecided", "待审阅")}</span>
            </li>
          </>
-diff --git a/src/ui/panel.css b/src/ui/panel.css
-index 3086e7b..8bc2578 100644
---- a/src/ui/panel.css
-+++ b/src/ui/panel.css
-@@ -171,6 +171,10 @@
-   background: var(--warning-bg);
+       )}
+diff --git a/src/ui/LoadingModal.tsx b/src/ui/LoadingModal.tsx
+index 83ea80b..3c639f6 100644
+--- a/src/ui/LoadingModal.tsx
++++ b/src/ui/LoadingModal.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import type { ReactNode } from 'react';
+ 
+ /**
+@@ -6,10 +7,10 @@ import type { ReactNode } from 'react';
+  */
+ export function LoadingModal({ detail }: { detail: ReactNode }) {
+   return (
+-    <div className="loading-modal" role="dialog" aria-modal="true" aria-label="Loading" aria-busy="true">
++    <div className="loading-modal" role="dialog" aria-modal="true" aria-label={uiText("Loading", "正在加载")} aria-busy="true">
+       <div className="loading-modal__box">
+         <div className="loading-modal__spinner" aria-hidden="true" />
+-        <p className="loading-modal__title">Loading…</p>
++        <p className="loading-modal__title">{uiText("Loading…", "正在加载…")}</p>
+         <div className="loading-modal__detail">{detail}</div>
+       </div>
+     </div>
+diff --git a/src/ui/Outline.tsx b/src/ui/Outline.tsx
+index 772276f..5fbade4 100644
+--- a/src/ui/Outline.tsx
++++ b/src/ui/Outline.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import type { OutlineEntry } from '../model/outline';
+ 
+ interface Props {
+@@ -18,22 +19,23 @@ interface Props {
+ export function Outline({ entries, outOfRangeBlocks, onSelect, onHide }: Props) {
+   const topLevel = Math.min(...entries.map((entry) => entry.level));
+   return (
+-    <nav className="outline" aria-label="Outline">
++    <nav className="outline" aria-label={uiText("Outline", "目录")}>
+       <div className="outline__header">
+-        <h2 className="outline__title">Outline</h2>
+-        <button type="button" className="button button--plain outline__hide" aria-label="Hide the outline" title="Hide the outline" onClick={onHide}>
++        <h2 className="outline__title">{uiText("Outline", "目录")}</h2>
++        <button type="button" className="button button--plain outline__hide" aria-label={uiText("Hide the outline", "收起目录")} title={uiText("Hide the outline", "收起目录")} onClick={onHide}>
+           «
+         </button>
+       </div>
+       <div className="outline__scroller" data-testid="outline">
+         {entries.length === 0 ? (
+-          <p className="outline__empty">The documents have no headings.</p>
++          <p className="outline__empty">{uiText("The documents have no headings.", "文档没有标题。")}</p>
+         ) : (
+           <ul className="outline__list">
+             {entries.map((entry) => {
+               const version = !entry.inEdited ? ' outline__entry--deleted' : !entry.inOriginal ? ' outline__entry--inserted' : '';
+               const outside = outOfRangeBlocks.has(entry.unid) ? ' outline__entry--out-of-range' : '';
+-              const title = !entry.inEdited ? 'Only in the Original' : !entry.inOriginal ? 'Only in the Edited' : undefined;
++              const title = !entry.inEdited ? uiText('Only in the Original', '仅见于原稿')
++                : !entry.inOriginal ? uiText('Only in the Edited', '仅见于改良稿') : undefined;
+               return (
+                 <li key={entry.unid}>
+                   <button
+diff --git a/src/ui/OverviewBar.tsx b/src/ui/OverviewBar.tsx
+index a484ecf..f6ea7f2 100644
+--- a/src/ui/OverviewBar.tsx
++++ b/src/ui/OverviewBar.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useState, type MouseEvent, type RefObject } from 'react';
+ import type { ChangeItem } from '../model/changes';
+ import type { Decision } from '../model/decisions';
+@@ -91,7 +92,7 @@ export function OverviewBar({ scrollerRef, marks, outsideFrom = null, decisions,
+       className="overview-bar"
+       data-testid={`overview-${side}`}
+       onClick={scrollTo}
+-      title="Changes in the whole document; click to scroll there"
++      title={uiText("Changes in the whole document; click to scroll there", "整篇文档的改动分布，点击跳转")}
+       aria-hidden="true"
+     >
+       {outsideFrom !== null && <div className="overview-bar__outside" style={{ top: `${outsideFrom * 100}%` }} />}
+diff --git a/src/ui/Progress.tsx b/src/ui/Progress.tsx
+index 3c5b33e..e0f6f63 100644
+--- a/src/ui/Progress.tsx
++++ b/src/ui/Progress.tsx
+@@ -1,17 +1,18 @@
++import { uiText } from './uiText';
+ import { useEffect, useState } from 'react';
+ import type { ProgressStage } from '../engine/types';
+ 
+ const STAGE_LABELS: Record<ProgressStage, string> = {
+-  'loading-engine': 'Downloading the comparison engine',
+-  'warming-up': 'Starting the comparison engine',
+-  comparing: 'Comparing the documents',
+-  listing: 'Listing the changes',
+-  rendering: 'Rendering the documents',
+-  exporting: 'Preparing the download',
++  'loading-engine': uiText("Downloading the comparison engine", "正在加载比较引擎"),
++  'warming-up': uiText("Starting the comparison engine", "正在启动比较引擎"),
++  comparing: uiText("Comparing the documents", "正在比较文档"),
++  listing: uiText("Listing the changes", "正在整理改动列表"),
++  rendering: uiText("Rendering the documents", "正在渲染文档"),
++  exporting: uiText("Preparing the download", "正在准备下载"),
+ };
+ 
+ export function formatSeconds(ms: number): string {
+-  return `${(ms / 1000).toFixed(1)} s`;
++  return `${(ms / 1000).toFixed(1)} ${uiText('s', '秒')}`;
  }
  
-+.doc[data-side='resolved'] :is(ins, del, .resolved-marker).change-rejected:not(.change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
-+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+ /** Elapsed time since `startedAt`, updated a few times per second. */
+@@ -30,7 +31,7 @@ export function Progress({ startedAt, stage, label }: { startedAt: number; stage
+   return (
+     <span className="progress">
+       <span className="progress__spinner" aria-hidden="true" />
+-      {label ?? (stage ? STAGE_LABELS[stage] : 'Working')}… {formatSeconds(elapsed)}
++      {label ?? (stage ? STAGE_LABELS[stage] : uiText("Working", "正在处理"))}… {formatSeconds(elapsed)}
+     </span>
+   );
+ }
+diff --git a/src/ui/RangeControl.tsx b/src/ui/RangeControl.tsx
+index 5152a7e..7adab45 100644
+--- a/src/ui/RangeControl.tsx
++++ b/src/ui/RangeControl.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+ import type { ChangeItem } from '../model/changes';
+ import type { RangeState } from '../model/range';
+@@ -25,14 +26,15 @@ export function hasRange(paragraphCount: number): boolean {
+ 
+ /** Where the comparison ends, in words: the dialog's first line and the Range button's tooltip. */
+ export function rangeMessage(range: RangeState, paragraphCount: number): string {
+-  if (range.endPoint === null) return 'Comparing the full documents.';
++  if (range.endPoint === null) return uiText("Comparing the full documents.", "正在比较整篇文档。");
+   const remaining = paragraphCount - range.endPoint;
+   const rest =
+     `The remaining ${remaining} ${remaining === 1 ? 'paragraph is' : 'paragraphs are'} treated as unedited: their changes are not listed, ` +
+     'and the download keeps them as in the Original.';
+-  return range.mode === 'auto'
+-    ? `The edited document appears to end at paragraph ${range.endPoint} of the Original. ${rest}`
+-    : `Comparing the Original up to paragraph ${range.endPoint}. ${rest}`;
++  const end = range.mode === 'auto'
++    ? uiText(`The edited document appears to end at paragraph ${range.endPoint} of the Original.`, `改良稿似乎在原稿第 ${range.endPoint} 段结束。`)
++    : uiText(`Comparing the Original up to paragraph ${range.endPoint}.`, `比较到原稿第 ${range.endPoint} 段。`);
++  return end + uiText(` ${rest}`, `剩余 ${remaining} 段的改动不列入审阅，导出时保留原稿。`);
+ }
+ 
+ /**
+@@ -75,20 +77,20 @@ export function RangeDialog(props: Props) {
+   return (
+     <div className="modal-backdrop" onClick={(event) => event.target === event.currentTarget && onClose()}>
+       <div className="modal range-control" data-testid="range-control" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+-        <h2 id={titleId}>Comparison range</h2>
++        <h2 id={titleId}>{uiText("Comparison range", "比较范围")}</h2>
+         <p className="range-control__message">{rangeMessage(range, paragraphCount)}</p>
+         {range.endPoint !== null && spanning.length > 0 && (
+           <p className="range-control__message range-control__spanning" data-testid="range-spanning">
+-            {spanning.length === 1 ? 'A deletion starts' : `${spanning.length} deletions start`} before the end point and{' '}
+-            {spanning.length === 1 ? 'continues' : 'continue'} after it ({spanning.map((item) => `“${excerpt(item)}”`).join(', ')}).{' '}
+-            {spanning.length === 1 ? 'It is' : 'They are'} treated as outside the comparison as a whole, so the download keeps{' '}
+-            {spanning.length === 1 ? 'its' : 'their'} text.
++            {uiText(
++              `${spanning.length === 1 ? 'A deletion starts' : `${spanning.length} deletions start`} before the end point and ${spanning.length === 1 ? 'continues' : 'continue'} after it (${spanning.map((item) => `“${excerpt(item)}”`).join(', ')}). ${spanning.length === 1 ? 'It is' : 'They are'} treated as outside the comparison as a whole, so the download keeps ${spanning.length === 1 ? 'its' : 'their'} text.`,
++              `${spanning.length} 处删除跨越结束段落（${spanning.map((item) => `“${excerpt(item)}”`).join('、')}），导出时会保留这些原文。`,
++            )}
+           </p>
+         )}
+         {editing ? (
+           <form className="range-control__form" onSubmit={apply}>
+             <label>
+-              Compare the Original up to paragraph{' '}
++              {uiText('Compare the Original up to paragraph', '比较原稿至第几段')}{' '}
+               <input
+                 type="number"
+                 min={1}
+@@ -99,38 +101,38 @@ export function RangeDialog(props: Props) {
+                 autoFocus
+               />
+             </label>
+-            <span className="range-control__of">of {paragraphCount}</span>
++            <span className="range-control__of">{uiText(`of ${paragraphCount}`, `共 ${paragraphCount} 段`)}</span>
+             <button type="submit" className="button button--primary" disabled={!valid}>
+-              Apply
++              {uiText("Apply", "确定")}
+             </button>
+             <button type="button" className="button" onClick={onPick}>
+-              Pick in left panel
++              {uiText("Pick in left panel", "在左栏选择")}
+             </button>
+             <button type="button" className="button" onClick={() => setEditing(false)}>
+-              Cancel
++              {uiText("Cancel", "取消")}
+             </button>
+-            {!valid && <span className="range-control__error">Enter a number from 1 to {max}.</span>}
++            {!valid && <span className="range-control__error">{uiText(`Enter a number from 1 to ${max}.`, `请输入 1 到 ${max} 之间的整数。`)}</span>}
+           </form>
+         ) : (
+           <div className="range-control__actions">
+             <button ref={firstButton} type="button" className="button" onClick={startEditing}>
+-              {range.endPoint === null ? 'Set an end point…' : 'Change the end point…'}
++              {range.endPoint === null ? uiText("Set an end point…", "设置结束段落…") : uiText("Change the end point…", "更改结束段落…")}
+             </button>
+             {range.endPoint !== null && (
+               <button type="button" className="button" onClick={() => choose({ mode: 'off', endPoint: null })}>
+-                Compare the full documents
++                {uiText("Compare the full documents", "比较整篇文档")}
+               </button>
+             )}
+             {suggestedEndPoint !== null && range.endPoint !== suggestedEndPoint && (
+               <button type="button" className="button" onClick={() => choose({ mode: 'auto', endPoint: suggestedEndPoint })}>
+-                Use the detected end point (paragraph {suggestedEndPoint})
++                {uiText(`Use the detected end point (paragraph ${suggestedEndPoint})`, `使用自动检测的结束位置（第 ${suggestedEndPoint} 段）`)}
+               </button>
+             )}
+           </div>
+         )}
+         <div className="modal__actions">
+           <button type="button" className="button" onClick={onClose}>
+-            Close
++            {uiText("Close", "关闭")}
+           </button>
+         </div>
+       </div>
+@@ -141,10 +143,10 @@ export function RangeDialog(props: Props) {
+ /** The bar shown while picking the end point in the Original's panel (FR-16). */
+ export function RangePickingBar({ onCancel }: { onCancel: () => void }) {
+   return (
+-    <div className="range-picking" data-testid="range-picking" role="region" aria-label="Picking the end point">
+-      <p className="range-picking__message">Click the last paragraph to compare in the Original (left) panel. Esc cancels.</p>
++    <div className="range-picking" data-testid="range-picking" role="region" aria-label={uiText("Picking the end point", "选择结束段落")}>
++      <p className="range-picking__message">{uiText("Click the last paragraph to compare in the Original (left) panel. Esc cancels.", "请在左栏原稿中点击要比较的最后一段。按 Esc 取消。")}</p>
+       <button type="button" className="button" onClick={onCancel}>
+-        Cancel
++        {uiText("Cancel", "取消")}
+       </button>
+     </div>
+   );
+diff --git a/src/ui/ThemeToggle.tsx b/src/ui/ThemeToggle.tsx
+index f5af8ca..09732ae 100644
+--- a/src/ui/ThemeToggle.tsx
++++ b/src/ui/ThemeToggle.tsx
+@@ -1,3 +1,4 @@
++import { uiText } from './uiText';
+ import type { Theme } from './theme';
+ 
+ interface Props {
+@@ -7,7 +8,7 @@ interface Props {
+ 
+ /** Icon button in the top bar switching between light and dark colours (FR-25a). */
+ export function ThemeToggle({ theme, onToggle }: Props) {
+-  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
++  const label = theme === 'dark' ? uiText("Switch to light mode", "切换到浅色模式") : uiText("Switch to dark mode", "切换到深色模式");
+   return (
+     <button type="button" className="button button--icon theme-toggle" aria-label={label} title={label} onClick={onToggle}>
+       <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+diff --git a/src/ui/Toolbar.tsx b/src/ui/Toolbar.tsx
+index 9507e2f..2b4fb88 100644
+--- a/src/ui/Toolbar.tsx
++++ b/src/ui/Toolbar.tsx
+@@ -1,7 +1,9 @@
++import { uiText } from './uiText';
+ import { FileDropZone, type DocumentRole } from './FileDropZones';
+ import { HelpPopover } from './HelpPopover';
+ 
+ interface Props {
++  embedded?: boolean;
+   original: File | null;
+   edited: File | null;
+   onFile: (role: DocumentRole, file: File) => void;
+@@ -30,13 +32,15 @@ interface Props {
+ export function Toolbar(props: Props) {
+   const { original, edited, onFile, onSwap, scrollLock, onScrollLockChange, onDownload, downloading } = props;
+   return (
+-    <div className="toolbar" role="toolbar" aria-label="Comparison">
++    <div className="toolbar" role="toolbar" aria-label={uiText("Comparison", "文档比较")}>
++      {!props.embedded && <>
+       <FileDropZone role="original" file={original} onFile={onFile} compact />
+       <button type="button" className="button" onClick={onSwap} title="Swap Original and Edited and compare again">
+         ⇄ Swap
+       </button>
+       <FileDropZone role="edited" file={edited} onFile={onFile} compact />
+       <span className="toolbar__separator" />
++      </>}
+       <button
+         type="button"
+         className="button"
+@@ -44,7 +48,7 @@ export function Toolbar(props: Props) {
+         onClick={() => onScrollLockChange(!scrollLock)}
+         title="Scroll the panels together"
+       >
+-        {scrollLock ? '🔒' : '🔓'} Scroll lock
++        {scrollLock ? '🔒' : '🔓'} {uiText('Scroll lock', '同步滚动')}
+       </button>
+       {props.range && (
+         <button
+@@ -52,23 +56,23 @@ export function Toolbar(props: Props) {
+           className="button"
+           aria-haspopup="dialog"
+           onClick={props.onRange}
+-          title={`Comparison range: ${props.range.message}${props.range.spanning ? ' A deletion spans the end point.' : ''}`}
++          title={props.range.message + (props.range.spanning ? uiText(' A deletion spans the end point.', ' 有删除项跨越结束段落。') : '')}
+         >
+-          ⇥ Range{props.range.spanning && <span className="toolbar__warning"> ⚠</span>}
++          ⇥ {uiText('Range', '比较范围')}{props.range.spanning && <span className="toolbar__warning"> ⚠</span>}
+         </button>
+       )}
+-      <button type="button" className="button" onClick={props.onPrevious} disabled={props.navigationDisabled} title="Previous change (k or ↑)">
+-        ↑ Previous
++      <button type="button" className="button" onClick={props.onPrevious} disabled={props.navigationDisabled} title={uiText("Previous change (k or ↑)", "上一处改动（k 或 ↑）")}>
++        ↑ {uiText('Previous', '上一处')}
+       </button>
+-      <button type="button" className="button" onClick={props.onNext} disabled={props.navigationDisabled} title="Next change (j or ↓)">
+-        ↓ Next
++      <button type="button" className="button" onClick={props.onNext} disabled={props.navigationDisabled} title={uiText("Next change (j or ↓)", "下一处改动（j 或 ↓）")}>
++        ↓ {uiText('Next', '下一处')}
+       </button>
+       <button type="button" className="button button--primary" onClick={onDownload} disabled={downloading}>
+-        Download…
++        {uiText("Download…", "下载…")}
+       </button>
+-      <button type="button" className="button" onClick={props.onClose} disabled={downloading} title="Close the documents and delete the saved review">
++      {!props.embedded && <button type="button" className="button" onClick={props.onClose} disabled={downloading} title="Close the documents and delete the saved review">
+         ✕ Close review
+-      </button>
++      </button>}
+       <span className="toolbar__separator" />
+       <HelpPopover open={props.helpOpen} onOpenChange={props.onHelpOpenChange} threeColumns={props.threeColumns} />
+     </div>
+diff --git a/src/ui/panel.css b/src/ui/panel.css
+index 3086e7b..b606ec5 100644
+--- a/src/ui/panel.css
++++ b/src/ui/panel.css
+@@ -56,7 +56,7 @@
+ 
+ .doc[data-side='left'] del.rev-del {
+   color: inherit;
+-  background: var(--change-del-bg);
++  background: var(--review-pending-bg, var(--change-del-bg));
+   text-decoration: line-through;
+   text-decoration-color: var(--change-del-line);
+ }
+@@ -164,15 +164,18 @@
+   color: var(--danger);
+ }
+ 
+-/* The Resolved column's marks (FR-25b), only on changes offered for decision. Decided: yellow.
+-   Undecided: a dotted underline. A marker stands where a decision left no text: its ✓/✗ on
+-   yellow, or a small dotted box while undecided. */
++/* Review marks in the Resolved column, including markers for changes with no visible text. */
+ .doc[data-side='resolved'] :is(ins, del, .resolved-marker):is(.change-accepted, .change-rejected):not(.change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
+-  background: var(--warning-bg);
++  background: var(--review-accepted-bg, var(--warning-bg));
 +}
 +
++.doc[data-side='resolved'] :is(ins, del, .resolved-marker).change-rejected:not(.change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
++  background: color-mix(in srgb, var(--danger) 14%, transparent);
+ }
+ 
  .doc[data-side='resolved'] :is(ins, del)[data-change-id]:not(.change-accepted, .change-rejected, .change-ignored, .change-as-formatting, .change-out-of-range, .change-common) {
-   text-decoration: underline dotted var(--muted);
+-  text-decoration: underline dotted var(--muted);
++  background: var(--review-pending-bg, transparent);
++  text-decoration: var(--review-pending-decoration, underline dotted var(--muted));
    text-underline-offset: 0.2em;
+ }
+ 
+@@ -192,7 +195,8 @@
+   display: inline-block;
+   width: 0.5em;
+   height: 0.75em;
+-  border: 1px dotted var(--muted);
++  background: var(--review-pending-bg, transparent);
++  border: var(--review-pending-border, 1px dotted var(--muted));
+   border-radius: 2px;
+ }
+ 
+diff --git a/src/ui/useKeyboardShortcuts.ts b/src/ui/useKeyboardShortcuts.ts
+index fdd514e..b658985 100644
+--- a/src/ui/useKeyboardShortcuts.ts
++++ b/src/ui/useKeyboardShortcuts.ts
+@@ -1,17 +1,18 @@
++import { uiText } from './uiText';
+ import { useEffect, useRef } from 'react';
+ 
+ export type ShortcutAction = 'next' | 'previous' | 'accept' | 'reject' | 'acceptUntil' | 'rejectUntil' | 'reset' | 'help';
+ 
+ /** The shortcuts (FR-34), as listed in the help popover. */
+ export const SHORTCUTS: { keys: string[]; action: ShortcutAction; label: string }[] = [
+-  { keys: ['j', 'ArrowDown'], action: 'next', label: 'Next change' },
+-  { keys: ['k', 'ArrowUp'], action: 'previous', label: 'Previous change' },
+-  { keys: ['a'], action: 'accept', label: 'Accept the current change and go to the next undecided one' },
+-  { keys: ['r'], action: 'reject', label: 'Reject the current change and go to the next undecided one' },
+-  { keys: ['A'], action: 'acceptUntil', label: 'Accept all undecided changes up to and including the current one' },
+-  { keys: ['R'], action: 'rejectUntil', label: 'Reject all undecided changes up to and including the current one' },
+-  { keys: ['u'], action: 'reset', label: 'Reset the current change to undecided' },
+-  { keys: ['?'], action: 'help', label: 'Show or hide this help' },
++  { keys: ['j', 'ArrowDown'], action: 'next', label: uiText("Next change", "下一处改动") },
++  { keys: ['k', 'ArrowUp'], action: 'previous', label: uiText("Previous change", "上一处改动") },
++  { keys: ['a'], action: 'accept', label: uiText('Accept the current change and go to the next undecided one', '接受当前改动并跳到下一处待审阅改动') },
++  { keys: ['r'], action: 'reject', label: uiText('Reject the current change and go to the next undecided one', '拒绝当前改动并跳到下一处待审阅改动') },
++  { keys: ['A'], action: 'acceptUntil', label: uiText('Accept all undecided changes up to and including the current one', '接受截至当前的全部待审阅改动') },
++  { keys: ['R'], action: 'rejectUntil', label: uiText('Reject all undecided changes up to and including the current one', '拒绝截至当前的全部待审阅改动') },
++  { keys: ['u'], action: 'reset', label: uiText('Reset the current change to undecided', '将当前改动恢复为待审阅') },
++  { keys: ['?'], action: 'help', label: uiText('Show or hide this help', '显示或隐藏帮助') },
+ ];
+ 
+ const ACTION_BY_KEY = new Map(SHORTCUTS.flatMap(({ keys, action }) => keys.map((key) => [key, action] as const)));
 diff --git a/src/ui/useViewSettings.ts b/src/ui/useViewSettings.ts
 index 1faaaec..2ef638f 100644
 --- a/src/ui/useViewSettings.ts
@@ -442,3 +2106,14 @@ index 1faaaec..2ef638f 100644
    outline: false,
    threeColumns: true,
    leftAligned: true,
+diff --git a/src/ui/uiText.ts b/src/ui/uiText.ts
+new file mode 100644
+index 0000000..f7333ae
+--- /dev/null
++++ b/src/ui/uiText.ts
+@@ -0,0 +1,5 @@
++const chinese = import.meta.env.MODE === 'eiagent';
++
++export function uiText(english: string, simplifiedChinese: string): string {
++  return chinese ? simplifiedChinese : english;
++}

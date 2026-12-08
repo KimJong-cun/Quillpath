@@ -74,6 +74,10 @@ export function Reader({url, source, position, onPosition}: {
     let active = true
     let localUrl: string | undefined
     let task: ReturnType<typeof getDocument> | undefined
+    setPages([])
+    setNearby(new Set())
+    setError('')
+    setDownloadUrl(url)
     async function load() {
       if (source) {
         const file = await source.getFile()

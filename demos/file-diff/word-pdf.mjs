@@ -7,10 +7,38 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 const script = fileURLToPath(new URL('./word-pdf.vbs', import.meta.url))
-const maxBytes = 10 * 1024 * 1024
+export const maxWordPreviewBytes = 10 * 1024 * 1024
+let converting = false
+
+export async function renderWordPdf(bytes) {
+  if (bytes.byteLength > maxWordPreviewBytes) return {error: 'too-large'}
+  if (process.platform !== 'win32') return {error: 'unavailable'}
+  if (converting) return {error: 'busy'}
+  converting = true
+  let folder
+  try {
+    folder = await mkdtemp(join(tmpdir(), 'ei-word-preview-'))
+    const source = join(folder, 'review.docx')
+    const pdf = join(folder, 'review.pdf')
+    await writeFile(source, bytes)
+    const {stdout} = await execute('cscript.exe', ['//nologo', script, source, pdf], {
+      timeout: 30_000,
+      windowsHide: true,
+    })
+    const pages = stdout.trim()
+    if (!/^[1-9]\d*$/.test(pages)) return {error: 'conversion'}
+    return {pdf: await readFile(pdf), pages}
+  } catch (error) {
+    if (error.code === 2 || error.code === 'ENOENT') return {error: 'unavailable'}
+    return {error: error.killed ? 'timeout' : 'conversion'}
+  } finally {
+    if (folder) await rm(folder, {recursive: true, force: true, maxRetries: 2})
+      .catch(error => console.error('Word PDF cleanup:', error.code))
+    converting = false
+  }
+}
 
 export function wordPdfPlugin() {
-  let converting = false
   return {
     name: 'local-word-pdf',
     configurePreviewServer(server) {
@@ -22,45 +50,28 @@ export function wordPdfPlugin() {
           response.writeHead(403).end()
           return
         }
-        if (converting) {
-          response.writeHead(409).end()
-          return
-        }
-        converting = true
-        let folder
         try {
           const chunks = []
           let size = 0
           for await (const chunk of request) {
             size += chunk.length
-            if (size > maxBytes) {
+            if (size > maxWordPreviewBytes) {
               response.writeHead(413).end()
               return
             }
             chunks.push(chunk)
           }
-          folder = await mkdtemp(join(tmpdir(), 'ei-word-preview-'))
-          const source = join(folder, 'review.docx')
-          const pdf = join(folder, 'review.pdf')
-          await writeFile(source, Buffer.concat(chunks, size))
-          const { stdout } = await execute('cscript.exe', ['//nologo', script, source, pdf], {
-            timeout: 30_000,
-            windowsHide: true,
-          })
-          const pages = stdout.trim()
-          if (!/^[1-9]\d*$/.test(pages)) throw new Error('Word did not report a page count.')
+          const {pdf, pages, error} = await renderWordPdf(Buffer.concat(chunks, size))
+          if (error) {
+            response.writeHead(error === 'busy' ? 409 : 500).end()
+            return
+          }
           response.writeHead(200, { 'Content-Type': 'application/pdf', 'X-Word-Pages': pages })
-          response.end(await readFile(pdf))
+          response.end(pdf)
         } catch (error) {
           console.error('Word PDF export:', error.message)
           if (!response.headersSent) response.writeHead(500)
           response.end()
-        } finally {
-          try {
-            if (folder) await rm(folder, { recursive: true, force: true })
-          } finally {
-            converting = false
-          }
         }
       })
     },

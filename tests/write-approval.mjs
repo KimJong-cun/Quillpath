@@ -12,8 +12,14 @@ try {
     sessionStorage.setItem('eiagent.providers.v1.key.mock', 'test')
     const file = navigator.storage.getDirectory().then(root => root.getFileHandle('output.txt', {create: true}))
     window.readOutput = async () => (await (await file).getFile()).text()
+    window.writeOutput = async text => {
+      const stream = await (await file).createWritable()
+      await stream.write(text)
+      await stream.close()
+    }
     window.showSaveFilePicker = async () => ({
       name: 'output.txt',
+      getFile: async () => (await file).getFile(),
       async createWritable() {
         const stream = await (await file).createWritable()
         return {
@@ -60,17 +66,41 @@ try {
 
   await sendWrite('保留这段内容')
   await send.waitFor()
-  assert.deepEqual(results[0], {content: '已保存 output.txt', canWrite: true})
+  const changes = page.getByRole('region', {name:'待审文件改动'})
+  const keep = changes.getByRole('button', {name:'保留', exact:true})
+  const undo = changes.getByRole('button', {name:'撤销', exact:true})
+  assert.deepEqual(results[0], {content: '已生成待审阅建议 · output.txt', canWrite: true})
+  assert.equal(await page.evaluate(() => window.readOutput()), '')
+  await keep.click()
+  await changes.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
+
+  await sendWrite('丢弃这次修改')
+  await send.waitFor()
+  await undo.click()
+  await changes.waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
+
+  await sendWrite('过期改动')
+  await send.waitFor()
+  await page.evaluate(() => window.writeOutput('手工修改后的内容'))
+  await keep.click()
+  await page.getByRole('alert').filter({hasText:'磁盘文件已修改'}).waitFor()
+  await undo.click()
+  await changes.waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(() => window.readOutput()), '手工修改后的内容')
 
   await page.evaluate(() => { window.pauseWrite = true })
   await sendWrite('撤权后不应覆盖')
+  await send.waitFor()
+  await keep.click()
   await page.waitForFunction(() => typeof window.resumeWrite === 'function', null, {timeout: 5000})
   await permission.selectOption('只读')
   await page.evaluate(() => window.resumeWrite())
-  await send.waitFor()
-  assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
-  assert.deepEqual(results[1], {content: '工具权限已撤回', canWrite: false})
+  await page.getByRole('alert').filter({hasText:'工具权限已撤回'}).waitFor()
+  assert.equal(await page.evaluate(() => window.readOutput()), '手工修改后的内容')
+  await undo.click()
+  await changes.waitFor({state:'hidden'})
   console.log('Write commit and in-flight revocation passed')
 } finally {
   await browser.close()

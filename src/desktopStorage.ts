@@ -1,18 +1,23 @@
 import type {Config} from './Providers'
 import type {DesktopWorkspaceBridge} from './workspaceFiles'
-import type {DocumentDraft} from './documents'
+import type {DocumentDraft, DocumentSource} from './documents'
+import type {DesktopImageBridge} from './imageTools'
+
+export type WordPdfResult = {pdf: Uint8Array<ArrayBuffer>} | {error: string}
 
 declare global {
   interface Window {
     eiagentDesktop?: {
       protectProviderKey(key: string): Promise<string>
       readProviderKey(encrypted: string): Promise<string>
+      previewWordPdf(bytes: ArrayBuffer): Promise<WordPdfResult>
       workspace: DesktopWorkspaceBridge
+      images: DesktopImageBridge
     }
   }
 }
 
-export type ReviewedDocument = {file: File, applied: boolean, path?: string}
+export type ReviewedDocument = {file: File, applied: boolean, path?: string, source?: DocumentSource}
 export type Message = {
   text: string
   user: boolean
@@ -20,12 +25,14 @@ export type Message = {
   reviewedDocument?: ReviewedDocument
   reviewedDocuments?: ReviewedDocument[]
   attachments?: number[]
+  pastedImages?: File[]
+  images?: {workspace:string, path:string}[]
   stages?: string[]
   notice?: string
   working?: boolean
   failed?: boolean
 }
-export type Task = {id?: string, named?: boolean, name: string, draft: string, messages: Message[], document?: DocumentDraft}
+export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[], document?: DocumentDraft}
 
 type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[]}
 export type SavedPdf = {id: string, file: File}

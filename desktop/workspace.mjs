@@ -1,9 +1,11 @@
 import {app, dialog, ipcMain, net} from 'electron'
 import {createHash, randomUUID} from 'node:crypto'
+import {watch} from 'node:fs'
 import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {initializeWorkspace} from './init-workspace.mjs'
+import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 
 const agentReadLimit = 32 * 1024 * 1024
 
@@ -33,6 +35,39 @@ export function registerWorkspaceHandlers(window, checkSender) {
   const record = path.join(app.getPath('userData'), 'last-workspace.json')
   const roots = new Map()
   let picking = false
+  let stopWatching = () => {}
+  window.once('closed', () => stopWatching())
+
+  function watchRoot(id, root) {
+    stopWatching()
+    let watcher
+    try {
+      watcher = watch(root, {recursive:true, persistent:false})
+    } catch {
+      return
+    }
+    let timer
+    const changed = new Set()
+    let refreshAll = false
+    stopWatching = () => {
+      clearTimeout(timer)
+      watcher.close()
+    }
+    watcher.on('error', stopWatching)
+    watcher.on('change', (_, file) => {
+      if (!file || changed.size >= 256) refreshAll = true
+      else if (!refreshAll) changed.add(file.split(path.sep).join('/'))
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = undefined
+        if (!window.isDestroyed()) {
+          window.webContents.send('workspace:changed', id, refreshAll ? null : [...changed])
+        }
+        changed.clear()
+        refreshAll = false
+      }, 180)
+    })
+  }
 
   async function openRoot(directory) {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw Error('Invalid workspace')
@@ -45,6 +80,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
   function registerRoot(root) {
     const id = randomUUID()
     roots.set(id, root)
+    watchRoot(id, root)
     return {id, name: path.basename(root) || root, identity: createHash('sha256').update(root).digest('hex')}
   }
 
@@ -103,6 +139,25 @@ export function registerWorkspaceHandlers(window, checkSender) {
       .map(entry => ({name: entry.name, kind: entry.isDirectory() ? 'directory' : 'file'}))
   })
 
+  ipcMain.handle('workspace:import', async (event, id, kind) => {
+    checkSender(event)
+    if (picking) return null
+    if (!isWorkspaceImportKind(kind)) throw Error('请选择有效的导入类型')
+    picking = true
+    try {
+      const root = await resolveEntry(id, [])
+      const selection = await dialog.showOpenDialog(window, {
+        title: kind === 'library' ? '选择已下载的开源库文件夹' : '选择要导入工作空间的文件',
+        properties: [kind === 'library' ? 'openDirectory' : 'openFile', 'multiSelections'],
+        filters: kind === 'template' ? [{name: 'Word 和 Markdown 模板', extensions: ['docx', 'md']}] : undefined,
+      })
+      if (selection.canceled) return null
+      return await importWorkspaceItems(root, kind, selection.filePaths)
+    } finally {
+      picking = false
+    }
+  })
+
   ipcMain.handle('workspace:read', async (event, id, parts, bounded) => {
     checkSender(event)
     const target = await resolveEntry(id, parts)
@@ -126,4 +181,5 @@ export function registerWorkspaceHandlers(window, checkSender) {
     }
     return readBoundedFile(await realpath(target))
   })
+  return id=>resolveEntry(id, [])
 }

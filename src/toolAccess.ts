@@ -1,12 +1,14 @@
-﻿import {activateDocument, describeDocument, proposeDocument, type DocumentAccess, type DocumentWork} from './documents'
+﻿import {activateDocument, describeDocument, latestDocumentWork, proposeDocument, sameDocumentSource, type DocumentAccess, type DocumentWork} from './documents'
 import {readFileText} from './fileReading'
+import type {ImageRequest} from './imageTools'
 
-export const labels={clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'保存文本到授权文件',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议'}
+export const labels={clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'生成授权文件的修改建议',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议',generate_image:'生成图片'}
 export type ToolName=keyof typeof labels
-export type OutputFile={name:string,createWritable:()=>Promise<FileSystemWritableFileStream>}
+export type OutputFile=Pick<FileSystemFileHandle,'name'|'getFile'|'createWritable'>
 export const modes=["询问我","只读","AI 自行决定","全部同意"] as const
 export type Mode=typeof modes[number]
-export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess):Access{
+type ImageAccess={skill:string, service:string, generate:(input:ImageRequest, signal:AbortSignal)=>Promise<string[]>}
+export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess):Access{
   const allowed:ToolName[]=["clock","calculate"]
   if(workspace)allowed.push("list_files")
   if(workspace||window.eiagentDesktop?.workspace?.readAbsolute)allowed.push("read_text")
@@ -18,9 +20,11 @@ export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFil
       if(workspace)allowed.push("open_document")
     }
   }
-  return {mode,allowed,workspace,output,document}
+  if(image&&workspace?.desktopId&&mode!=='只读')allowed.push('generate_image')
+  return {mode,allowed,workspace,output,document,image}
 }
-export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess}
+export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,
+  stageText?:(file:OutputFile,text:string,checkAuthorization:()=>void)=>Promise<void>}
 const fields={clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
   directory:{type:'string',description:'从此工作区相对目录递归列出文件；省略时从工作区根目录开始'},
   format:{type:'string',enum:['docx','md'],description:'只列出对应格式的文件，先过滤再截取最多 500 项'},
@@ -33,20 +37,37 @@ const fields={clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{
 },write_text:{text:{type:'string'}},read_document:{
   previous:{type:'boolean',description:'为 true 时读取最近一次切换前保存的工作稿，例如原 Markdown 修订建议'},
 },open_document:{
-  path:{type:'string',description:'工作区相对文件路径，例如 论文交付/论文.docx。支持 .docx 和 .md。可以切换到其他文件继续修改，原文件的待审建议会保留；重新打开同一文件会恢复任务内的版本'},
+  path:{type:'string',description:'工作区相对文件路径，例如 论文交付/论文.docx。支持 .docx 和 .md。切换时会检查磁盘文件是否更新，并保留各文件的待审建议'},
 },write_document:{
   name:{type:'string',description:'新建时指定 .md 或 .docx 文件名，编辑时省略'},
   text:{type:'string',description:'Markdown 的完整正文。Word 新建时的正文，编辑时追加到正文末尾'},
-  replacements:{type:'array',description:'仅限 Word。先用 read_document 获取可编辑的段落编号，再提交替换',
-    items:{type:'object',properties:{paragraph:{type:'integer',minimum:1},text:{type:'string'}},required:['paragraph','text'],additionalProperties:false}},
+  replacements:{type:'array',description:'仅限 Word。先读取段落。整段重写且 editable 为 true 时省略 match。局部修改、表格文字或保留混合格式时优先使用 match，要求 exactMatch 为 true。跨格式边界失败时，缩小匹配范围；无法保留原结构时，说明未完成的部分',
+    items:{type:'object',properties:{
+      paragraph:{type:'integer',minimum:1},
+      match:{type:'string',description:'精确替换时提供段落内唯一的原文，不能跨格式、超链接或控制字符边界'},
+      text:{type:'string',description:'新的整段正文或匹配位置的新文字'},
+    },required:['paragraph','text'],additionalProperties:false}},
+},generate_image:{
+  prompt:{type:'string',description:'发给图片服务的画面描述。只传入生成图片所需的内容'},
+  name:{type:'string',description:'可选的文件名，不含目录和扩展名'},
 }}
-export const isWriteTool=(name:ToolName)=>name==='write_text'||name==='write_document'||name==='open_document'
+export const isWriteTool=(name:ToolName)=>name==='write_text'||name==='write_document'||name==='open_document'||name==='generate_image'
 export const isDocumentTool=(name:ToolName)=>name==='read_document'||name==='write_document'||name==='open_document'
 export function definitions(access:Access){
-  return access.allowed.map(name=>({type:'function',function:{name,description:labels[name]+(name==='write_text'?'（覆盖 '+access.output?.name+'）':''),parameters:{type:'object',properties:fields[name],required:name==='read_text'?['path']:name==='list_files'||name==='read_document'||name==='write_document'?[]:Object.keys(fields[name]),additionalProperties:false}}}))
+  return access.allowed.map(name=>({type:'function',function:{name,description:labels[name]+(
+    name==='write_text'?'（为 '+access.output?.name+' 生成待审阅内容，用户保留后写入）':
+    name==='read_document'?'。当前稿件关联工作区文件时会核对磁盘更新。Word 段落提供 editable（可整段替换）、exactMatch（可尝试原文精确替换）和 tableCell（位于表格单元格内）':
+    name==='write_document'?'。根据任务范围和保留格式要求选择整段替换、精确替换或追加文本。每轮编辑现有稿件前先用 read_document 确认当前内容和段落编号。':
+    name==='generate_image'?'。使用已配置的图片服务，在工作区「图片」目录保存结果并返回相对路径。'+(access.image?.skill?'\n用户导入的图片 Skill 指引：\n'+access.image.skill:''):
+    ''),parameters:{type:'object',properties:fields[name],required:name==='generate_image'?['prompt']:name==='read_text'?['path']:name==='list_files'||name==='read_document'||name==='write_document'?[]:Object.keys(fields[name]),additionalProperties:false}}}))
 }
-export async function executeTool(name:ToolName,args:Record<string,unknown>,access:Access,checkWriteAuthorization:()=>void){
+export async function executeTool(name:ToolName,args:Record<string,unknown>,access:Access,checkWriteAuthorization:()=>void,signal:AbortSignal){
   if(!access.allowed.includes(name))throw Error('工具权限已关闭')
+  if(name==='generate_image'&&access.image){
+    checkWriteAuthorization()
+    const paths=await access.image.generate({prompt:args.prompt,name:args.name},signal)
+    return JSON.stringify({savedImages:paths})
+  }
   if(name==='clock')return new Date().toString()
   if(name==='calculate'){
     const {a,b,operator}=args
@@ -85,11 +106,13 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
     if(!document)throw Error('文档工具不可用')
     const draft=document.read()
     if(name==='read_document'){
-      const file=args.previous===true?draft?.previous:draft?.file
+      const latest=args.previous!==true&&draft?await latestDocumentWork(draft,access.workspace):undefined
+      const file=args.previous===true?draft?.previous:latest?.file
       const description=file?await describeDocument(file)
         :args.previous===true?'没有切换前的工作稿':'当前任务没有已应用的工作稿'
       checkWriteAuthorization()
       if(draft!==document.read())throw Error('工作稿已更改，请重新读取')
+      if(args.previous!==true)document.observedSource=latest?.source
       return description
     }
     checkWriteAuthorization()
@@ -97,43 +120,60 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
       const path=workspaceRelativePath(args.path)
       if(!/\.(docx|md)$/i.test(path)||!access.workspace)throw Error('请选择工作区中的 .docx 或 .md 文件')
       const workspace=workspaceIdentity(access.workspace)
-      const matches=(work:DocumentWork)=>work.source?.workspace===workspace&&work.source.path===path
+      const source={workspace,path}
+      const matches=(work:DocumentWork)=>sameDocumentSource(work.source,source)
       if(draft&&matches(draft)){
         if(draft.proposal)throw Error('请先审阅该文件的建议，再对它继续修改')
-        return '已切换当前工作稿 · '+path
+        const latest=await latestDocumentWork(draft,access.workspace)
+        if(latest.file&&latest.file!==draft.file)await describeDocument(latest.file)
+        checkWriteAuthorization()
+        if(latest!==draft)document.commit(draft,latest)
+        return '已切换当前工作稿 · '+path+(latest.file!==draft.file?'（已读取磁盘更新，请重新读取段落）':'')
       }
       const existing=draft?.other?.find(matches)
-      if(existing){
-        document.commit(draft,activateDocument(draft,existing))
-        return '已切换当前工作稿 · '+path+(existing.proposal?'（已有待审阅建议）':'')
-      }
-      const file=await workspaceFile(access.workspace,path)
-      if(!file)throw Error('未找到工作区文件：'+path)
-      await describeDocument(file)
+      const target=existing?.proposal?existing:await latestDocumentWork<DocumentWork>(existing??{source},access.workspace)
+      if(target.file&&target.file!==existing?.file)await describeDocument(target.file)
       checkWriteAuthorization()
-      document.commit(draft,activateDocument(draft,{file,source:{workspace,path}}))
-      return '已切换当前工作稿 · '+path
+      document.commit(draft,activateDocument(draft,target))
+      return '已切换当前工作稿 · '+path+(target.proposal?'（已有待审阅建议）':'')
     }
-    const proposal=await proposeDocument(draft,args)
+    const latest=draft?await latestDocumentWork(draft,access.workspace):undefined
+    const observed=document.observedSource
+    const readCurrentSource=sameDocumentSource(observed,latest?.source)
+    if ((readCurrentSource&&observed?.revision!==latest?.source?.revision) ||
+      (!readCurrentSource&&latest?.file!==draft?.file)) {
+      throw Error('磁盘文件已修改，请先重新读取当前工作稿，再生成建议')
+    }
+    const proposal=await proposeDocument(latest,args)
+    if(latest&&(await latestDocumentWork(latest,access.workspace)).file!==latest.file) {
+      throw Error('生成建议期间磁盘文件已修改，请重新读取工作稿')
+    }
     checkWriteAuthorization()
-    document.commit(draft,{...draft,proposal})
+    document.commit(draft,{...latest,proposal})
     return '已生成待审阅建议 · '+proposal.after.name
   }
-  if(name!=='write_text'||!access.output||typeof args.text!=='string')throw Error('需要授权目标文件和文本')
+  if(name!=='write_text'||!access.output||!access.stageText||typeof args.text!=='string')throw Error('需要授权目标文件和文本')
+  await access.stageText(access.output,args.text,checkWriteAuthorization)
+  return '已生成待审阅建议 · '+access.output.name
+}
+
+export async function writeOutput(file:OutputFile,text:string,checkWriteAuthorization:()=>void,checkRevision:()=>Promise<void>){
+  await checkRevision()
   checkWriteAuthorization()
-  const stream=await access.output.createWritable()
+  const stream=await file.createWritable()
   try {
     checkWriteAuthorization()
-    await stream.write(args.text)
+    await stream.write(text)
     // Closing the stream commits the staged write to the target file.
+    checkWriteAuthorization()
+    await checkRevision()
     checkWriteAuthorization()
     await stream.close()
   } catch (error) {
     await stream.abort().catch(()=>{})
     throw error
   }
-  return '已保存 '+access.output.name
 }
 
-import {localFile, workspaceFile, workspaceIdentity, workspacePaths, workspaceRelativePath, workspaceSubdirectory, type WorkspaceDirectory} from './workspaceFiles'
+import {localFile, workspaceIdentity, workspacePaths, workspaceRelativePath, workspaceSubdirectory, type WorkspaceDirectory} from './workspaceFiles'
 

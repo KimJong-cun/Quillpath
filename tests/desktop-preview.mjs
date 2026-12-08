@@ -35,6 +35,7 @@ try {
   docx.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
     <w:p><w:r><w:t>研究报告</w:t></w:r></w:p>
     <w:tbl><w:tr><w:tc><w:p><w:r><w:t>试验结果</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:br w:type="page"/><w:t>第二页正文</w:t></w:r></w:p>
     <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
   </w:body></w:document>`)
   await writeFile(join(workspace, '报告.docx'), await docx.generateAsync({type:'nodebuffer'}))
@@ -67,6 +68,24 @@ try {
   assert.equal(await word.locator('section').first().evaluate(section => section.offsetWidth), 794)
   await expect.poll(async () => (await word.locator('section').first().boundingBox()).width)
     .toBeLessThan((await iframe.boundingBox()).width)
+  if (process.env.EIAGENT_TEST_WORD === '1') {
+    const reportPath = join(workspace, '报告.docx')
+    const original = await readFile(reportPath)
+    await page.getByRole('button', {name:'Word 分页预览', exact:true}).click()
+    await expect(page.getByLabel('PDF 当前页')).toHaveText('1 / 2', {timeout: 40_000})
+    await expect(page.getByLabel('PDF 第 1 页')).toHaveAttribute('data-ready', 'true')
+    assert.deepEqual(await readFile(reportPath), original)
+    await page.getByRole('button', {name:'返回快速预览', exact:true}).click()
+    await expect(word.getByText('研究报告', {exact:true})).toBeVisible()
+  }
+  await app.evaluate(({ipcMain}) => {
+    ipcMain.removeHandler('word:preview-pdf')
+    ipcMain.handle('word:preview-pdf', () => ({error:'unavailable'}))
+  })
+  await page.getByRole('button', {name:'Word 分页预览', exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('无法启动本机 Microsoft Word')
+  await page.getByRole('button', {name:'返回快速预览', exact:true}).click()
+  await expect(word.getByText('研究报告', {exact:true})).toBeVisible()
 
   if (process.env.EIAGENT_TEST_DOCX) {
     await tree.getByRole('button', {name:'论文样本.docx', exact:true}).click()
@@ -132,6 +151,43 @@ try {
   await expect(zoom).toHaveText('100%')
   await page.getByRole('button', {name:'自动', exact:true}).click()
   await expect(zoom).toHaveText(/^(?:[4-9]\d|100)%$/)
+  const refreshFolder = tree.getByRole('button', {name:'素材', exact:true})
+  const refresh = page.getByRole('button', {name:'刷新文件树'})
+  await refreshFolder.click()
+  await expect(tree.getByRole('button', {name:'示例.svg', exact:true})).toBeVisible()
+  // Suppress desktop notifications to exercise the manual refresh separately.
+  await app.evaluate(({BrowserWindow}) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    const send = contents.send
+    contents.send = (channel, ...args) => {
+      if (channel !== 'workspace:changed') send.call(contents, channel, ...args)
+    }
+    globalThis.restoreWorkspaceNotifications = () => {contents.send = send}
+  })
+  const manualFile = join(nested, '手动刷新.txt')
+  await writeFile(manualFile, '手动刷新验证')
+  const manualRow = tree.getByRole('button', {name:'手动刷新.txt', exact:true})
+  await expect(manualRow).toHaveCount(0)
+  await refresh.click()
+  await expect(manualRow).toBeVisible()
+  await expect(refreshFolder).toHaveAttribute('aria-expanded', 'true')
+  await rm(manualFile)
+  await refresh.click()
+  await expect(manualRow).toHaveCount(0)
+  await app.evaluate(() => globalThis.restoreWorkspaceNotifications())
+
+  const refreshedFile = join(nested, '刷新验证.txt')
+  const refreshedRow = tree.getByRole('button', {name:'刷新验证.txt', exact:true})
+  await writeFile(refreshedFile, '自动刷新初始内容')
+  await expect(refreshedRow).toBeVisible()
+  await refreshedRow.click()
+  await expect(page.getByText('自动刷新初始内容', {exact:true})).toBeVisible()
+  await writeFile(refreshedFile, '自动刷新修改内容')
+  await expect(page.getByText('自动刷新修改内容', {exact:true})).toBeVisible()
+  await page.getByRole('tab', {name:'刷新验证.txt'}).press('Delete')
+  await rm(refreshedFile)
+  await expect(refreshedRow).toHaveCount(0)
+  await refreshFolder.click()
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -160,6 +216,40 @@ try {
   await chooseWorkspace(page, nextWorkspace)
   await expect(workspaceButton(page)).toBeEnabled()
   assert.equal(await readFile(customReadme, 'utf8'), '自定义模板说明')
+  const draft = join(fixtures, '汇报底稿.md')
+  const template = join(fixtures, '汇报模板.md')
+  const library = join(fixtures, '示例开源库')
+  await writeFile(draft, '# 待编写的汇报')
+  await writeFile(template, '# 可复用结构')
+  await mkdir(library)
+  await writeFile(join(library, 'LICENSE'), '示例许可证')
+  await writeFile(join(library, 'main.js'), 'export const example = true')
+  await mkdir(join(library, 'node_modules'))
+  async function importSelection(kind, sources) {
+    await page.getByLabel('导入类型').selectOption(kind)
+    await app.evaluate(({dialog}, paths) => {
+      dialog.showOpenDialog = async () => ({canceled: !paths.length, filePaths: paths})
+    }, sources)
+    await page.getByRole('button', {name:'导入到工作空间', exact:true}).click()
+    await expect(page.getByRole('button', {name:'导入到工作空间', exact:true})).toBeEnabled()
+  }
+  await importSelection('draft', [draft])
+  await expect(page.getByRole('status').filter({hasText:'文档底稿/汇报底稿.md'})).toBeVisible()
+  await expect(page.locator('.tree').getByRole('button', {name:'文档底稿', exact:true})).toBeVisible()
+  assert.equal(await readFile(join(nextWorkspace, '文档底稿', '汇报底稿.md'), 'utf8'), '# 待编写的汇报')
+  await writeFile(draft, '# 本地原稿更新')
+  await importSelection('draft', [draft])
+  await expect(page.getByRole('status').filter({hasText:'已存在'})).toBeVisible()
+  assert.equal(await readFile(join(nextWorkspace, '文档底稿', '汇报底稿.md'), 'utf8'), '# 待编写的汇报')
+  await importSelection('library', [library])
+  await expect(page.getByRole('status').filter({hasText:'代码/开源库/示例开源库'})).toBeVisible()
+  const importedLibrary = join(nextWorkspace, '代码', '开源库', '示例开源库')
+  assert.deepEqual((await readdir(importedLibrary)).sort(), ['LICENSE', 'main.js'])
+  assert.equal(await readFile(join(importedLibrary, 'LICENSE'), 'utf8'), '示例许可证')
+  await importSelection('template', [])
+  assert.deepEqual(await readdir(join(nextWorkspace, '模板')), ['README.md'])
+  await importSelection('template', [template])
+  assert.equal(await readFile(join(nextWorkspace, '模板', '汇报模板.md'), 'utf8'), '# 可复用结构')
   await chooseWorkspace(page, null)
   await expect(workspaceButton(page)).toBeEnabled()
 

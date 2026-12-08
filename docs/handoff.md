@@ -12,6 +12,36 @@
 
 ## 开发状态
 
+DOC-002 在[任务输入框上方](../src/main.tsx)列出待审文件，每份可独立保留或撤销。Word 和 Markdown 复用现有审阅与工作稿保存流程。授权文本由 [工具](../src/toolAccess.ts)生成当次会话内的待审稿，保留时核验权限及磁盘内容后写入。通过 `npm.cmd test`、`npm.cmd run check:deps` 和 `node tests/write-approval.mjs`。桌面文档回归覆盖多文件列表、差异入口和保留撤销，文本回归使用模拟选择器和浏览器文件流验证保留、撤销、磁盘冲突及写入期间撤权。原生桌面选档仍待实测。
+
+DOC-002 的[文档迭代浮窗](../src/DocumentIteration.tsx)支持在右下角拖动或按方向键调整宽高。[布局样式](../src/style.css)将尺寸限制在工作台可见范围，并让 Word 审阅区随浮窗缩放。尺寸在本次打开期间生效。通过 `npm.cmd test`，桌面文档回归验证拖动缩小和放大、浮窗位置及 Word 审阅区联动。另在 Electron 中验证手柄的方向键缩放。
+
+DATA-002 的对话输入栏将已识别的 token 上限放在「模型」标签旁，未识别时仅在供应商设置中显示「未知」。改动位于 [模型控件](../src/Providers.tsx)和[样式](../src/style.css)。通过 `npm.cmd run build` 和 `node tests/providers.mjs`，覆盖切换模型时显示及隐藏上限。
+
+DATA-002 的[供应商设置](../src/Providers.tsx)在「获取模型」时读取模型列表的 `context_length`，保存并按当前模型在设置和对话区显示 token 上限。缺失或无效时显示「未知」，更换地址时清除旧结果。历史消息继续按既有字符设置截取。通过 `node tests/providers.mjs` 和 `npm.cmd test`，覆盖模型切换、重载恢复、模型列表刷新、地址更换和连续对话截取。供应商回归使用模拟接口，实际供应商未联调。
+
+DOC-002 修复工作区文档被外部编辑后继续使用旧副本的问题。[文档状态](../src/documents.ts)按工作区、相对路径和文件内容核对磁盘版本。[任务对话和工作稿预览](../src/main.tsx)随磁盘修改刷新，已应用卡片可切换到本轮存档。[文档工具](../src/toolAccess.ts)重新读取磁盘新版，审阅阶段发现原文件更新时保留待审建议并提示冲突。独立导入仍使用任务内副本。
+
+运行 `$env:EIAGENT_TEST_WORD='1'; npm.cmd test` 和 `npm.cmd run check:deps` 通过。桌面回归覆盖 Word 与 Markdown 外部编辑、文件删除和恢复、待审期间的外部更新、Agent 基于新版继续编辑、应用退出期间的外部编辑，以及源文件保持不变。追加旧数据用例后重新运行 `node tests/document-tools.mjs` 通过，验证升级前只保存相对路径的卡片在重启后仍可查看磁盘版和本轮存档。
+
+UI-003 和 DOC-002 在 [文件预览](../src/FilePreview.tsx)和 [文档审阅](../src/DocumentReview.tsx)接入「Word 分页预览」。桌面端复用[文件差异演示的 Word 转 PDF](../demos/file-diff/word-pdf.mjs)，只读打开临时 DOCX 副本，使用本机 Word 生成打印版式。文件预览保留原有快速预览入口，审阅支持在原稿与当前审阅结果之间切换，返回后保留接受和拒绝决定。已同步 [docx-diff 补丁](../demos/docx-diff/two-pane.patch)。
+
+设置 `$env:EIAGENT_TEST_WORD='1'` 后运行 `npm.cmd test` 通过，使用本机 Word 验证显式分页符生成两页、PDF 页面可绘制、源文件字节一致、审阅切换保留决定及 Word 不可用时的提示与返回。依赖检查、docx-diff 类型检查和补丁反向校验通过。用户反馈所用的 DOCX 尚未逐页对照。
+
+IMG-002 支持在任务消息框粘贴剪贴板图片。[图片组件](../src/ChatImages.tsx)提供缩略图与移除操作。[模型请求](../src/Providers.tsx)将用户图片编码为 Chat Completions 的图片输入。桌面版将图片草稿和已发送图片保存在对应任务。通过 `npm.cmd run build`、`npm.cmd run check:deps` 和 [剪贴板图片回归](../tests/clipboard-images.mjs)，覆盖图文发送、纯图片发送、移除、重启恢复与基于图片追问。模型端使用模拟供应商。
+
+WS-003 在「项目文件」右侧增加手动刷新。桌面版通过 [工作空间监听](../desktop/workspace.mjs) 合并磁盘变动通知，更新当前工作区的文件树和对应文件预览。刷新保留已展开目录。通过 `npm.cmd run build`、`npm.cmd run check:deps` 和 [桌面预览回归](../tests/desktop-preview.mjs)。回归覆盖关闭通知时的手动刷新、子目录自动新增和删除，以及打开的文件被修改后预览重新读取。
+
+DOC-002 的 Word 迭代审阅用黄色高亮待审文字。段落卡片中的改动片段按行显示，长内容可以滚动查看。已更新 [docx-diff 补丁](../demos/docx-diff/two-pane.patch)。Word 审阅构建、类型检查、依赖检查和桌面文档回归通过。回归验证卡片文字、双栏改动高亮及普通文字背景，并继续检查按段落接受、拒绝和导出。
+
+DOC-002 的桌面 Word 审阅按段落合并文字改动。接受、拒绝和撤销同一段的改动只需操作一张卡片，预览保留每处差异标记。源码改动已纳入 [docx-diff 补丁](../demos/docx-diff/two-pane.patch)。通过 `npm.cmd run build:word-review`、`node tests/document-tools.mjs`、docx-diff 类型检查和 `npm.cmd run check:deps`，并验证补丁可应用到上游基线。桌面回归检查同段多处修改的接受、拒绝、撤销，以及保留原段同时接受另一段的导出结果。
+
+IMG-001 增加「图片扩展」。[配置界面](../src/ImageExtension.tsx)导入图片 Skill 并选择一个 MCP 工具。[Electron 接入](../desktop/image-extension.mjs)支持 Streamable HTTP 和本地 stdio，生成的图片写入工作空间 `图片/`。[工具授权](../src/toolAccess.ts)沿用现有模式，图片入口保存在对应回复中。[图片回归](../tests/image-tools.mjs)通过，覆盖两种模拟 MCP、参数映射、审批、同名保护及重启预览。构建、`npm.cmd run check:deps`、桌面预览、文档工具和流式回复回归通过。两次 `npm.cmd test` 在桌面存储测试的剪贴板断言处停止，实际读到空字符串，后续测试已单独执行。真实 MICU 服务待实测。
+
+WS-002 在桌面工作空间左栏添加按类型导入。底稿、模板、参考资料和本地开源库分别保存至 `文档底稿/`、`模板/`、`参考资料/`、`代码/开源库/`。[初始化脚本](../desktop/init-workspace.mjs)与桌面端共用[复制逻辑](../desktop/workspace-import.mjs)，同名跳过，开源库复制保留源码和许可证并跳过 `.git`、`node_modules` 和链接。`npm.cmd test`、`npm.cmd run check:deps` 通过。命令行实测同一次初始化导入四种类型。重启桌面版后可从左栏使用。
+
+DOC-002 的 Word 工具按目标结构选择编辑方式。[文档处理](../src/documents.ts)标记可整段替换、可尝试精确替换及表格内的段落，[工具定义](../src/toolAccess.ts)引导 Agent 根据意图选择。精确替换要求匹配唯一并位于同一格式和链接范围内。结果沿用文档审阅流程。 `npm.cmd test` 通过，[桌面文档回归](../tests/document-tools.mjs)验证表格和混合格式文本、加粗及链接保留，以及拒绝无匹配或跨格式的操作。模型端使用模拟接口。本轮未新增第三方编辑引擎，图片、页眉页脚及复杂字段编辑待扩展。
+
 WS-001 接入[工作空间初始化脚本](../desktop/init-workspace.mjs)。桌面版手动选择空目录时自动创建交付文档、代码、模板和参考资料目录，各写入中文 `README.md`。脚本也可独立运行，并可补齐只包含预置目录及说明的工作空间。已有项目文件和自定义说明得以保留。`npm.cmd test` 和 `npm.cmd run check:deps` 均通过，另用临时目录验证了命令行入口、补齐目录和重复运行。退出并重新启动 EIagent 后，使用「更改工作空间」选择空目录即可使用。
 
 DOC-002 支持同一任务同时保留多份待审文档。Agent 可继续打开并修改其他工作区文件。任务对话在对应回复列出各份文件，文档迭代浮窗可切换待审文件。应用或放弃只处理所选文件。重新打开工作区文件会继续使用任务里的已应用版本，原文件保持原样。[文档回归](../tests/document-tools.mjs)验证了同一轮两份 DOCX、独立审阅、重用工作稿、源文件字节保留和重启后恢复两份建议。 `npm.cmd test` 和 `npm.cmd run check:deps` 均通过。桌面版退出后重新启动即可加载新版。

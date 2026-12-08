@@ -4,8 +4,9 @@ import type {WorkspaceDirectory, WorkspaceFile} from './workspaceFiles'
 
 const names = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'})
 type OpenFile = (file: WorkspaceFile, path: string) => void
+type RowsProps = {directory: WorkspaceDirectory, onOpen: OpenFile, prefix: string}
 
-function FolderRow({directory, onOpen, prefix}: {directory: WorkspaceDirectory, onOpen: OpenFile, prefix: string}) {
+function FolderRow({directory, onOpen, prefix}: RowsProps) {
   const [expanded, setExpanded] = useState(false)
   const name = directory.name
   return <li>
@@ -18,7 +19,7 @@ function FolderRow({directory, onOpen, prefix}: {directory: WorkspaceDirectory, 
   </li>
 }
 
-function DirectoryRows({directory, onOpen, prefix}: {directory: WorkspaceDirectory, onOpen: OpenFile, prefix: string}) {
+function DirectoryRows({directory, onOpen, prefix, version}: RowsProps & {version?: number}) {
   const [entries, setEntries] = useState<(WorkspaceDirectory | WorkspaceFile)[]>()
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -30,11 +31,14 @@ function DirectoryRows({directory, onOpen, prefix}: {directory: WorkspaceDirecto
         children.push(entry)
       }
       children.sort((a, b) => a.kind === b.kind ? names.compare(a.name, b.name) : a.kind === 'directory' ? -1 : 1)
-      if (active) setEntries(children)
+      if (active) {
+        setEntries(children)
+        setError(false)
+      }
     }
     void read().catch(() => {if (active) setError(true)})
     return () => {active = false}
-  }, [directory])
+  }, [directory, version])
 
   if (error) return <div className="treeStatus" role="alert">无法读取文件夹</div>
   if (!entries) return <div className="treeStatus loadingStatus" role="status">
@@ -51,6 +55,6 @@ function DirectoryRows({directory, onOpen, prefix}: {directory: WorkspaceDirecto
   </ul>
 }
 
-export function WorkspaceTree({directory, onOpen}: {directory: WorkspaceDirectory, onOpen: OpenFile}) {
-  return <div className="tree workspaceTree"><DirectoryRows directory={directory} onOpen={onOpen} prefix=""/></div>
+export function WorkspaceTree({directory, onOpen, version}: Omit<RowsProps, 'prefix'> & {version: number}) {
+  return <div className="tree workspaceTree"><DirectoryRows directory={directory} onOpen={onOpen} prefix="" version={version}/></div>
 }
