@@ -97,12 +97,12 @@ export async function describeDocument(file: File) {
   return description
 }
 
-function blankWordZip() {
+export async function blankWordDocument(name: string) {
   const zip = new JSZip()
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
   zip.file(documentPath, '<w:document xmlns:w="' + wordNamespace + '"><w:body><w:sectPr/></w:body></w:document>')
-  return zip
+  return new File([await zip.generateAsync({type: 'arraybuffer'})], name, {type: wordType})
 }
 
 function isWord(element: Element, ...names: string[]) {
@@ -252,7 +252,7 @@ export async function proposeDocument(draft: DocumentDraft | undefined, args: Re
       throw Error('请给出以 .docx 或 .md 结尾的文件名')
     }
     before = format(name) === 'docx'
-      ? new File([await blankWordZip().generateAsync({type: 'arraybuffer'})], name, {type: wordType})
+      ? await blankWordDocument(name)
       : new File([], name, {type: 'text/markdown'})
   }
   let after: File

@@ -1,10 +1,9 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import type {PDFPageProxy, RenderTask} from 'pdfjs-dist'
-import {getDocument} from './pdfDocument'
 import {ChevronLeft, ChevronRight} from 'lucide-react'
 import {PreviewZoom, type Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
-import type {PdfWordProgress} from './desktopStorage'
+import type {OcrExtensionStatus, PdfWordProgress} from './desktopStorage'
 
 export type ReadingPosition = {page: number, progress: number, zoom: Zoom}
 type Page = {source: PDFPageProxy | null, aspect: number}
@@ -14,6 +13,7 @@ const conversionErrors: Record<string, string> = {
   'too-large': '可转换的 PDF 最大为 50 MB。',
   busy: '另一个 PDF 正在转换，请稍后重试。',
   setup: '尚未安装 PaddleOCR。请按《项目使用说明》配置 PDF 转 Word 环境。',
+  install: 'OCR 扩展尚未安装完成。',
   timeout: 'PDF 转换超过 30 分钟。请分成较短的 PDF 后重试。',
   save: '无法保存 Word 文档。请检查保存位置和文件扩展名。',
 }
@@ -23,6 +23,8 @@ function PdfToWord({url, name}: {url: string, name: string}) {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<PdfWordProgress>()
   const [status, setStatus] = useState<{message: string, failed?: boolean}>()
+  const [extension, setExtension] = useState<OcrExtensionStatus>('ready')
+  useEffect(() => bridge?.watchOcrExtension?.(setExtension), [bridge])
   if (!bridge) return null
 
   async function convert() {
@@ -50,7 +52,13 @@ function PdfToWord({url, name}: {url: string, name: string}) {
   }
 
   return <>
-    <button disabled={busy} onClick={() => void convert()}>转为 Word</button>
+    <button disabled={busy || extension !== 'ready'} onClick={() => void convert()}>转为 Word</button>
+    {(extension === 'pending' || extension === 'packages') && <span role="status">正在下载并安装 OCR 扩展…</span>}
+    {extension === 'models' && <span role="status">正在下载并准备 OCR 模型…</span>}
+    {extension === 'failed' && <>
+      <span role="status">OCR 扩展安装失败，请检查网络后重试。</span>
+      <button onClick={() => void bridge.retryOcrExtension().catch(() => {})}>重试安装 OCR</button>
+    </>}
     {progress && <div className="pdfConversionProgress">
       {progress.stage === 'prepare' && <span role="status">正在准备 OCR 模型…</span>}
       {progress.stage === 'download' && <>
@@ -67,7 +75,7 @@ function PdfToWord({url, name}: {url: string, name: string}) {
   </>
 }
 
-function PageCanvas({source}: {source: PDFPageProxy}) {
+function PageCanvas({source, label}: {source: PDFPageProxy, label: string}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -108,15 +116,17 @@ function PageCanvas({source}: {source: PDFPageProxy}) {
   }, [source])
 
   return <>
-    <canvas ref={canvas} aria-label={`PDF 第 ${source.pageNumber} 页`} data-page={source.pageNumber} data-ready={ready}/>
+    <canvas ref={canvas} aria-label={`${label} 第 ${source.pageNumber} 页`} data-page={source.pageNumber} data-ready={ready}/>
     {!ready && !failed && <span className="pdfPageError loadingStatus" role="status">正在绘制页面…</span>}
     {failed && <span className="pdfPageError">页面渲染失败</span>}
   </>
 }
 
-export function Reader({url, source, wordExportName, position, onPosition}: {
-  url: string, source?: WorkspaceFile, wordExportName?: string, position?: ReadingPosition, onPosition: (position: ReadingPosition) => void
+export function Reader({url, source, wordExportName, position, onPosition, presentation = false, toolbarAction}: {
+  url: string, source?: WorkspaceFile, wordExportName?: string, position?: ReadingPosition, onPosition: (position: ReadingPosition) => void,
+  presentation?: boolean, toolbarAction?: React.ReactNode,
 }) {
+  const label = presentation ? 'PowerPoint' : 'PDF'
   const reading = useRef(position ?? start)
   const [pages, setPages] = useState<Page[]>([])
   const [page, setPage] = useState(reading.current.page)
@@ -131,12 +141,14 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
   useEffect(() => {
     let active = true
     let localUrl: string | undefined
-    let task: ReturnType<typeof getDocument> | undefined
+    let task: ReturnType<typeof import('./pdfDocument').getDocument> | undefined
     setPages([])
     setNearby(new Set())
     setError('')
     setPdfUrl(url)
     async function load() {
+      const {getDocument} = await import('./pdfDocument')
+      if (!active) return
       if (source) {
         const file = await source.getFile()
         if (!active) return
@@ -160,14 +172,14 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
       setPages(layouts.map(layout => layout.aspect ? layout : {...layout, aspect: fallback}))
     }
     void load().catch(() => {
-      if (active) setError('无法打开此 PDF')
+      if (active) setError(presentation ? '无法打开此 PowerPoint 预览' : '无法打开此 PDF')
     })
     return () => {
       active = false
       void task?.destroy().catch(() => {})
       if (localUrl) URL.revokeObjectURL(localUrl)
     }
-  }, [url, source])
+  }, [url, source, presentation])
 
   useLayoutEffect(() => {
     const scroller = area.current
@@ -177,7 +189,7 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
   }, [pages, zoom])
 
   useEffect(() => {
-    if (!pages.length || !stack.current || !area.current) return
+    if (presentation || !pages.length || !stack.current || !area.current) return
     const observer = new IntersectionObserver(entries => {
       setNearby(previous => {
         const visible = new Set(previous)
@@ -191,7 +203,7 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
     }, {root: area.current, rootMargin: '100% 0px'})
     for (const element of Array.from(stack.current.children)) observer.observe(element)
     return () => observer.disconnect()
-  }, [pages])
+  }, [pages, presentation])
 
   function savePosition(nextPage: number, scroller: HTMLDivElement) {
     const range = scroller.scrollHeight - scroller.clientHeight
@@ -224,8 +236,15 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
 
   function goToPage(nextPage: number) {
     const scroller = area.current
+    if (!scroller) return
+    if (presentation) {
+      scroller.scrollTop = 0
+      scroller.scrollLeft = 0
+      savePosition(nextPage, scroller)
+      return
+    }
     const target = stack.current?.children[nextPage - 1] as HTMLElement | undefined
-    if (!scroller || !target) return
+    if (!target) return
     scroller.scrollTop = target.offsetTop
     savePosition(nextPage, scroller)
   }
@@ -236,26 +255,34 @@ export function Reader({url, source, wordExportName, position, onPosition}: {
     setZoom(nextZoom)
   }
 
+  const presentationPage = presentation ? page : undefined
+  // PDF scroll can change the page counter while the mounted pages stay the same.
+  const pageElements = useMemo(() => {
+    const visiblePages = presentationPage === undefined ? pages : pages.slice(presentationPage - 1, presentationPage)
+    return visiblePages.map(({source, aspect}, index) => {
+      const number = presentationPage ?? index + 1
+      return <div key={number} className="pdfPage" data-pdf-page={number} style={{aspectRatio: aspect}}>
+        {source ? (presentationPage !== undefined || nearby.has(number)) && <PageCanvas source={source} label={label}/> : <span className="pdfPageError">页面渲染失败</span>}
+      </div>
+    })
+  }, [pages, presentationPage, nearby, label])
   return <>
     <div className="readerTools">
       <button aria-label="上一页" disabled={page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft/></button>
-      <output aria-label="PDF 当前页">{page} / {pages.length || '…'}</output>
+      <output aria-label={label + ' 当前页'}>{page} / {pages.length || '…'}</output>
       <button aria-label="下一页" disabled={page >= pages.length} onClick={() => goToPage(page + 1)}><ChevronRight/></button>
       <i/>
       <PreviewZoom zoom={zoom} onChange={changeZoom}/>
       {!!pages.length && wordExportName && pdfUrl && <PdfToWord url={pdfUrl} name={wordExportName}/>}
+      {toolbarAction}
     </div>
-    <div ref={area} className="paperArea" role="region" aria-label="PDF 页面预览" tabIndex={0}
-      onScroll={event => updateFromScroll(event.currentTarget)}>
+    <div ref={area} className="paperArea"
+      role="region" aria-label={label + ' 页面预览'} tabIndex={0}
+      onScroll={presentation ? undefined : event => updateFromScroll(event.currentTarget)}>
       {error ? <div role="alert">{error}</div> : !pages.length
-        ? <div className="pdfLoading loadingStatus" role="status">正在加载 PDF…</div>
+        ? <div className="pdfLoading loadingStatus" role="status">正在加载 {label}…</div>
         : <div ref={stack} className="pdfPages" style={{width: `${zoom === 'auto' ? 100 : zoom}%`}}>
-        {pages.map(({source, aspect}, index) => {
-          const number = index + 1
-          return <div key={number} className="pdfPage" data-pdf-page={number} style={{aspectRatio: aspect}}>
-            {source ? nearby.has(number) && <PageCanvas source={source}/> : <span className="pdfPageError">页面渲染失败</span>}
-          </div>
-        })}
+        {pageElements}
       </div>}
     </div>
   </>

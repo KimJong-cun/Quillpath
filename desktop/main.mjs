@@ -5,7 +5,11 @@ import {registerWorkspaceHandlers} from './workspace.mjs'
 import {registerImageExtension} from './image-extension.mjs'
 import {registerCodexImport} from './codex-import.mjs'
 import {registerPdfToWord} from './pdf-to-word.mjs'
+import {createOcrExtension,installOcrExtension} from './ocr-extension.mjs'
+import {packagedRuntime} from './runtime-paths.mjs'
 import {registerWordApproval} from './word-approval.mjs'
+import {renderPresentationPdf} from './office/preview-ppt.mjs'
+import {registerBrowserTools} from './browser.mjs'
 import {maxWordPreviewBytes,renderWordPdf} from '../demos/file-diff/word-pdf.mjs'
 
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
@@ -21,7 +25,7 @@ protocol.handle('eiagent',request=>{
 const preload=fileURLToPath(new URL('./preload.cjs',import.meta.url))
 const win=new BrowserWindow({
   title:'EIagent',width:1440,height:900,autoHideMenuBar:true,
-  show:false,backgroundColor:'#f4f6f2',
+  show:false,backgroundColor:'#faf3e7',
   webPreferences:{preload,sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:true},
 })
 win.once('ready-to-show',()=>win.show())
@@ -35,14 +39,34 @@ function checkSender(event){
     ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
 }
 registerImageExtension(win,checkSender,registerWorkspaceHandlers(win,checkSender))
-registerPdfToWord(ipcMain,win,dialog,checkSender)
+const ocr = app.isPackaged&&packagedRuntime&&!process.env.EIAGENT_OCR_PYTHON
+  ? await createOcrExtension(path.join(app.getPath('userData'),'extensions'),installOcrExtension(packagedRuntime),
+    state=>{if(!win.isDestroyed())win.webContents.send('pdf:ocr-status',state)})
+  : undefined
+ipcMain.handle('pdf:ocr-status',event=>{checkSender(event);return ocr?.status??'ready'})
+ipcMain.handle('pdf:ocr-retry',event=>{checkSender(event);if(ocr?.status==='failed')void ocr.start()})
+if(ocr){
+  win.once('ready-to-show',()=>void ocr.start())
+  win.on('close',event=>{
+    const stopped=ocr.stop()
+    if(!stopped)return
+    event.preventDefault()
+    void stopped.then(()=>{if(!win.isDestroyed())win.close()})
+  })
+}
+registerPdfToWord(ipcMain,win,dialog,checkSender,ocr)
 registerWordApproval(ipcMain,checkSender,app.getPath('userData'))
+registerBrowserTools(win,checkSender)
 ipcMain.handle('word:preview-pdf',async (event,bytes)=>{
   checkSender(event)
   if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength) return {error:'conversion'}
   if(bytes.byteLength>maxWordPreviewBytes) return {error:'too-large'}
   const {pdf,error}=await renderWordPdf(Buffer.from(bytes))
   return pdf ? {pdf:new Uint8Array(pdf)} : {error}
+})
+ipcMain.handle('ppt:preview-pdf', (event,bytes)=>{
+  checkSender(event)
+  return renderPresentationPdf(bytes)
 })
 function checkKeyRequest(event,value){
   checkSender(event)
@@ -65,11 +89,17 @@ ipcMain.handle('provider-key:read',(event,encrypted)=>{
 win.webContents.on('will-navigate',event=>event.preventDefault())
 win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
 win.webContents.on('will-attach-webview',(event,prefs,params)=>{
-  if(!isWeb(params.src)||params.partition!=='persist:research-web'){event.preventDefault();return}
+  const publicSearch=/^research-search-[a-f0-9-]{36}$/.test(params.partition)
+    && params.src.startsWith('https://www.bing.com/search?')
+  if(!isWeb(params.src)||(!publicSearch&&params.partition!=='persist:research-web')){event.preventDefault();return}
   delete prefs.preload
   Object.assign(prefs,{nodeIntegration:false,nodeIntegrationInSubFrames:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false})
 })
 win.webContents.on('did-attach-webview',(_,guest)=>{
+  if(!guest.session.isPersistent()){
+    guest.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false))
+    guest.session.setPermissionCheckHandler(()=>false)
+  }
   const guard=(event,url)=>{if(!isWeb(url))event.preventDefault()}
   guest.on('will-navigate',guard)
   guest.on('will-redirect',guard)

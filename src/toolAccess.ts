@@ -1,15 +1,18 @@
 import {activateDocument, describeDocument, latestDocumentWork, proposeDocument, sameDocumentSource, type DocumentAccess, type DocumentWork} from './documents'
 import {readFileText} from './fileReading'
 import type {ImageRequest} from './imageTools'
+import {isOfficeTool,isOfficeWrite,officeDescriptions,officeFields,officeLabels,officeRequired,type OfficeAccess} from './officeTools'
+import {browserDescriptions,browserFields,browserLabels,isBrowserTool,type BrowserAccess} from './browserTools'
 
 const codeLabels={write_file:'创建或更新工作区文本文件',run_program:'运行本机程序',process_status:'查看运行状态和输出',stop_program:'停止本次启动的程序'} as const
-export const labels={...codeLabels,clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'生成授权文件的修改建议',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议',generate_image:'生成图片'}
+export const labels={...codeLabels,...officeLabels,...browserLabels,browser_search:'用内置浏览器搜索',provider_search:'使用供应商原生搜索',clock:'查看当前时间',calculate:'四则运算',list_files:'列出工作区文件',read_text:'按路径读取文件文本',write_text:'生成授权文件的修改建议',read_document:'读取当前或切换前的工作稿',open_document:'切换当前工作稿',write_document:'生成待审阅的文档建议',generate_image:'生成图片'}
 export type ToolName=keyof typeof labels
+export type SearchMode='browser'|'provider'
 export type OutputFile=Pick<FileSystemFileHandle,'name'|'getFile'|'createWritable'>
 export const modes=["询问我","只读","AI 自行决定","全部同意"] as const
 export type Mode=typeof modes[number]
 type ImageAccess={skill:string, service:string, generate:(input:ImageRequest, signal:AbortSignal)=>Promise<string[]>}
-export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess):Access{
+export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,office?:OfficeAccess):Access{
   const allowed:ToolName[]=["clock","calculate"]
   if(workspace)allowed.push("list_files")
   if(workspace||window.eiagentDesktop?.workspace?.readAbsolute)allowed.push("read_text")
@@ -23,11 +26,35 @@ export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFil
   }
   if(image&&workspace?.desktopId&&mode!=='只读')allowed.push('generate_image')
   if(workspace?.desktopId && window.eiagentDesktop?.workspace.code && mode!=='只读')allowed.push('write_file','run_program','process_status','stop_program')
-  return {mode,allowed,workspace,output,document,image}
+  if(office&&workspace?.desktopId)allowed.push(...(Object.keys(officeLabels) as (keyof typeof officeLabels)[]).filter(name=>mode!=='只读'||!isOfficeWrite(name)))
+  return {mode,allowed,workspace,output,document,image,office}
 }
-export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,
+export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,office?:OfficeAccess,browser?:BrowserAccess,
+  withoutBrowser?:Access,
+  openSearch?:(query:string,signal:AbortSignal,checkAuthorization:()=>void)=>Promise<boolean>,
+  runCode?:(name:ToolName,args:Record<string,unknown>,signal:AbortSignal,checkAuthorization:()=>void)=>Promise<unknown>,
+  observeDocument?:(path:string)=>void,
   stageText?:(file:OutputFile,text:string,checkAuthorization:()=>void)=>Promise<void>}
-const fields={write_file:{path:{type:'string',description:'工作区相对路径，支持新目录和任意文本扩展名'},text:{type:'string',description:'完整 UTF-8 文件内容，已有文件会被替换'}},run_program:{program:{type:'string',description:'可执行文件名或路径，如 py、python、git。Windows shell 内置命令可通过 powershell.exe 运行'},args:{type:'array',items:{type:'string'},description:'独立参数。程序在工作区根目录运行；运行时间较长时返回任务 ID，可查询输出或停止'}},process_status:{id:{type:'string'}},stop_program:{id:{type:'string'}},clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
+export function withBrowserAccess(access:Access,browser:BrowserAccess):Access{
+  const allowed=[...access.allowed]
+  if(browser.shared){
+    allowed.push('browser_read')
+    if(access.mode!=='只读')allowed.push('browser_action')
+  }else allowed.push('browser_share')
+  return {...access,allowed,browser,withoutBrowser:access}
+}
+const searchFields={query:{type:'string',description:'用于公开网页搜索的关键词',maxLength:500}}
+const documentVersionFields={
+  document_versions:{type:'array',description:'每份修改或另存的文档都要提供原稿与输出路径',items:{type:'object',
+    properties:{before_path:{type:'string'},after_path:{type:'string'}},required:['before_path','after_path'],additionalProperties:false}},
+  new_documents:{type:'array',items:{type:'string'},description:'从零新建的文档的工作区相对路径'},
+}
+export function searchQuery(args:Record<string,unknown>){
+  const query=typeof args.query==='string'?args.query.trim():''
+  if(!query||query.length>500)throw Error('请输入 1 至 500 字符的搜索关键词。')
+  return query
+}
+const fields={...officeFields,...browserFields,browser_search:searchFields,provider_search:searchFields,write_file:{path:{type:'string',description:'工作区相对路径，支持新目录和任意文本扩展名'},text:{type:'string',description:'完整 UTF-8 文件内容，已有文件会被替换'}},run_program:{program:{type:'string',description:'可执行文件名或路径，如 py、python、git。Windows shell 内置命令可通过 powershell.exe 运行'},args:{type:'array',items:{type:'string'},description:'独立参数。程序在工作区根目录运行；运行时间较长时返回任务 ID，可查询输出或停止'}},process_status:{id:{type:'string'}},stop_program:{id:{type:'string'}},clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
   directory:{type:'string',description:'从此工作区相对目录递归列出文件；省略时从工作区根目录开始'},
   format:{type:'string',description:'按扩展名筛选，例如 py、ts、md 或 docx'},
   contains:{type:'string',description:'按相对路径的片段筛选文件，不区分大小写，适用于文件名、扩展名或目录名'},
@@ -53,20 +80,56 @@ const fields={write_file:{path:{type:'string',description:'工作区相对路径
   prompt:{type:'string',description:'发给图片服务的画面描述。只传入生成图片所需的内容'},
   name:{type:'string',description:'可选的文件名，不含目录和扩展名'},
 }}
-export const isWriteTool=(name:ToolName)=>name==='run_program'||name==='write_file'||name==='stop_program'||name==='write_text'||name==='write_document'||name==='open_document'||name==='generate_image'
+export const isWriteTool=(name:ToolName)=>isOfficeWrite(name)||name==='browser_action'||name==='run_program'||name==='write_file'||name==='stop_program'||name==='write_text'||name==='write_document'||name==='open_document'||name==='generate_image'
+export function requiresToolApproval(name:ToolName,args:Record<string,unknown>,mode:Mode){
+  if(name==='browser_search'||name==='provider_search'||name==='browser_read')return false
+  if(name==='browser_share')return true
+  if(name==='browser_action')return args.action!=='scroll'
+  return mode==='询问我'||mode==='AI 自行决定'&&isWriteTool(name)
+}
 export const isDocumentTool=(name:ToolName)=>name==='read_document'||name==='write_document'||name==='open_document'
 export function definitions(access:Access){
   return access.allowed.map(name=>({type:'function',function:{name,description:labels[name]+(
+    isOfficeTool(name)?officeDescriptions[name]:
+    isBrowserTool(name)?browserDescriptions[name]:
+    name==='browser_search'?'。需要联网检索公开资料时用此工具。它将在右栏打开 Bing 搜索结果。公开结果可用 browser_read 直接读取。若页面未共享，先用 browser_share。':
+    name==='provider_search'?'。需要联网检索公开资料时用此工具。它返回当前供应商的搜索摘要和来源。回答时引用来源链接。':
     name==='write_text'?'（为 '+access.output?.name+' 生成待审阅内容，用户保留后写入）':
     name==='read_document'?'。当前稿件关联工作区文件时会核对磁盘更新。Word 段落提供 editable（可整段替换）、exactMatch（可尝试原文精确替换）和 tableCell（位于表格单元格内）':
-    name==='write_document'?'。根据任务范围和保留格式要求选择整段替换、精确替换或追加文本。每轮编辑现有稿件前先用 read_document 确认当前内容和段落编号。':
+    name==='write_document'?'。修改 Word 或 Markdown 正文时优先用此工具提交文档迭代，回复中会附前后对比。每轮编辑现有稿件前先用 read_document 确认当前内容和段落编号。':
+    name==='run_program'?'。修改或另存现有 Word、Markdown 或 PDF 时，必须用 document_versions 逐份指定迭代前后的工作区相对路径，包括另行导出的版本。真正新建的文档用 new_documents 标注，首次生成的 Word 会和空白稿对比。':
+    name==='process_status'?'。查询程序状态。若 document_changes 提示缺少原稿，请用同一运行 ID 和 document_versions 补报迭代前后路径。':
     name==='generate_image'?'。使用已配置的图片服务，在工作区「图片」目录保存结果并返回相对路径。'+(access.image?.skill?'\n用户导入的图片 Skill 指引：\n'+access.image.skill:''):
-    ''),parameters:{type:'object',properties:fields[name],required:name==='generate_image'?['prompt']:name==='read_text'?['path']:name==='list_files'||name==='read_document'||name==='write_document'?[]:Object.keys(fields[name]),additionalProperties:false}}}))
+    ''),parameters:{type:'object',properties:name==='run_program'||name==='process_status'?{...fields[name],...documentVersionFields}:fields[name],
+      required:isOfficeTool(name)?officeRequired[name]:name==='browser_action'?['action']:name==='generate_image'?['prompt']:name==='read_text'?['path']:name==='list_files'||name==='read_document'||name==='write_document'?[]:Object.keys(fields[name]),additionalProperties:false}}}))
 }
 export async function executeTool(name:ToolName,args:Record<string,unknown>,access:Access,checkWriteAuthorization:()=>void,signal:AbortSignal){
   if(!access.allowed.includes(name))throw Error('工具权限已关闭')
+  if(name==='browser_search'&&access.openSearch){
+    checkWriteAuthorization()
+    const shared=await access.openSearch(searchQuery(args),signal,checkWriteAuthorization)
+    checkWriteAuthorization()
+    return shared?'已打开并共享公开搜索结果，请用 browser_read 读取。':'已打开搜索结果。请用 browser_share 请求共享此页。'
+  }
+  if(isBrowserTool(name)&&access.browser){
+    checkWriteAuthorization()
+    if(name==='browser_share'){
+      if(!access.browser.shared)access.browser.share()
+      return '当前网页已共享。请用 browser_read 读取。'
+    }
+    const result=await access.browser.run(name,args)
+    checkWriteAuthorization()
+    return JSON.stringify(result)
+  }
+  if(isOfficeTool(name)&&access.office){
+    checkWriteAuthorization()
+    const result=await access.office.run(name,args,signal)
+    checkWriteAuthorization()
+    return JSON.stringify(result)
+  }
   if(Object.hasOwn(codeLabels,name) && access.workspace?.desktopId && window.eiagentDesktop){
     checkWriteAuthorization()
+    if(access.runCode)return JSON.stringify(await access.runCode(name,args,signal,checkWriteAuthorization))
     return JSON.stringify(await window.eiagentDesktop.workspace.code(access.workspace.desktopId,name,args))
   }
   if(name==='generate_image'&&access.image){
@@ -105,6 +168,7 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
     checkWriteAuthorization()
     const result=await readFileText(file,args.path,args)
     checkWriteAuthorization()
+    if(!isAbsoluteFilePath(args.path))access.observeDocument?.(workspaceRelativePath(args.path))
     return result
   }
   if(isDocumentTool(name)){
@@ -118,7 +182,10 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
         :args.previous===true?'没有切换前的工作稿':'当前任务没有已应用的工作稿'
       checkWriteAuthorization()
       if(draft!==document.read())throw Error('工作稿已更改，请重新读取')
-      if(args.previous!==true)document.observedSource=latest?.source
+      if(args.previous!==true){
+        document.observedSource=latest?.source
+        if(latest?.source&&access.workspace&&latest.source.workspace===workspaceIdentity(access.workspace))access.observeDocument?.(latest.source.path)
+      }
       return description
     }
     checkWriteAuthorization()
@@ -188,5 +255,5 @@ export async function writeOutput(file:OutputFile,text:string,checkWriteAuthoriz
   }
 }
 
-import {localFile, workspaceIdentity, workspacePaths, workspaceRelativePath, workspaceSubdirectory, type WorkspaceDirectory} from './workspaceFiles'
+import {isAbsoluteFilePath, localFile, workspaceIdentity, workspacePaths, workspaceRelativePath, workspaceSubdirectory, type WorkspaceDirectory} from './workspaceFiles'
 

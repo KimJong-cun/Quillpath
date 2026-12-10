@@ -74,12 +74,14 @@ try {
   await keep.click()
   await changes.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
+  await page.getByLabel('已审阅文件').filter({hasText:'已保留'}).waitFor()
 
   await sendWrite('丢弃这次修改')
   await send.waitFor()
   await undo.click()
   await changes.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
+  await page.getByLabel('已审阅文件').filter({hasText:'已撤销'}).waitFor()
 
   await sendWrite('过期改动')
   await send.waitFor()

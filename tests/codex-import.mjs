@@ -47,7 +47,7 @@ wire_api = "responses"
   })
   const page = await app.firstWindow()
   await page.getByRole('button',{name:'配置模型'}).click()
-  const settings = page.getByRole('dialog',{name:'供应商设置'})
+  const settings = page.getByRole('dialog',{name:'设置',exact:true})
   await settings.getByRole('button',{name:'导入本机 Codex 供应商'}).click()
   await expect(settings.getByLabel('模型 ID',{exact:true})).toHaveValue('fixture-model')
   await expect(settings.getByLabel('API 基础地址')).toHaveValue(endpoint)

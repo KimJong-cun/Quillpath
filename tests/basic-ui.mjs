@@ -7,31 +7,59 @@ try {
   const button = (name, scope = page) => scope.getByRole('button', {name, exact: true})
   const taskRow = name => page.locator('.tasklist > div').filter({has: button(name)})
   const field = name => page.getByLabel(name, {exact: true})
+  const openSample = () => button('睡眠干预效果报告.pdf', page.locator('aside')).click()
+  const pdfEngineRequests = []
+  page.on('request', request => {
+    if (/\/(?:pdfDocument|pdf\.worker)[.-]/.test(new URL(request.url()).pathname)) {
+      pdfEngineRequests.push(request.url())
+    }
+  })
+  const preferences = async () => {
+    await button('设置').click()
+    await button('通用').click()
+  }
   const send = async text => {
     await field('消息').fill(text)
     await button('发送').click()
   }
   await page.goto('http://127.0.0.1:5173/')
+  await expect(page.getByText('从左侧文件栏选择文件，或打开对话中的附件。')).toBeVisible()
+  await expect(page.locator('.pdfPage')).toHaveCount(0)
+  assert.equal(pdfEngineRequests.length, 0)
   await expect(page.getByText('示例模式', {exact: true})).toBeVisible()
+  await expect(page.locator('.composer .send')).toHaveCSS('background-color', 'rgb(163, 71, 47)')
   await expect(page.locator('.composer')).toHaveCSS('backdrop-filter','none')
-  await page.evaluate(() => localStorage.setItem('eiagent.theme','dark'))
-  await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme','light')
-  for (const [name,color] of [['暖色','rgb(241, 238, 230)'],['浅色','rgb(255, 255, 255)']]) {
-    await button('布局').click()
-    await page.getByRole('radio',{name,exact:true}).check()
+  for (const legacyTheme of ['light', 'warm', 'dark']) {
+    await page.evaluate(value => localStorage.setItem('eiagent.theme', value), legacyTheme)
     await page.reload()
-    await expect(page.locator('.chat')).toHaveCSS('background-color',color)
-    if (name==='暖色') {
-      await expect(page.locator('.pdfPage').first()).toHaveCSS('background-color','rgb(244, 241, 233)')
-    }
-    await button('布局').click()
-    await expect(page.getByRole('radio',{name,exact:true})).toBeChecked()
-    await expect(page.getByRole('radio',{name:'深色',exact:true})).toHaveCount(0)
-    await expect(page.locator('.menu')).toHaveCSS('backdrop-filter','none')
-    await button('布局').click()
+    await expect(page.locator('.chat')).toHaveCSS('background-color', 'rgb(255, 248, 236)')
+    await openSample()
+    await expect(page.locator('.pdfPage').first()).toHaveCSS('background-color','rgb(255, 255, 255)')
+    await expect(page.locator('.pdfPage canvas[data-ready=true]').first()).toHaveCSS('mix-blend-mode','normal')
   }
-  assert.ok(await page.locator('.messages > h1').evaluate(el => parseFloat(getComputedStyle(el).fontSize) <= 22))
+  await page.setViewportSize({width:480,height:660})
+  await preferences()
+  await expect(field('联网方式')).toBeInViewport()
+  await expect(field('界面色调')).toBeInViewport()
+  await field('界面色调').selectOption('night')
+  await button('关闭设置').click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night')
+  await expect(page.locator('.chat')).toHaveCSS('background-color', 'rgb(58, 61, 65)')
+  await openSample()
+  await expect(page.locator('.pdfPage').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(page.locator('.pdfPage canvas[data-ready=true]').first()).toHaveCSS('mix-blend-mode', 'normal')
+  await preferences()
+  if (process.env.EIAGENT_SETTINGS_NARROW_SCREENSHOT) {
+    await page.getByRole('dialog').screenshot({path:process.env.EIAGENT_SETTINGS_NARROW_SCREENSHOT})
+  }
+  await field('界面色调').selectOption('warm')
+  await button('关闭设置').click()
+  await page.setViewportSize({width:1440,height:900})
+  await expect(page.locator('.messages > h1')).toHaveCSS('font-size', '34px')
+  await expect(page.locator('.composer .send')).toHaveCSS('background-color', 'rgb(163, 71, 47)')
+  await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(250, 243, 231)')
+  await expect(page.locator('.preview .readerTools').first()).toHaveCSS('background-color', 'rgb(241, 229, 210)')
   await expect(button('配置模型')).toHaveCSS('border-top-style', 'solid')
   await expect(page.locator('aside .folder')).toHaveCSS('border-top-width', '0px')
   await expect(page.locator('aside .tree button').first()).toHaveCSS('border-top-width', '0px')
@@ -54,7 +82,11 @@ try {
     const box = await control.boundingBox()
     assert.equal(box.width, box.height)
   }
-  await expect(page.locator('[data-panel-id="文件"]')).toHaveCSS('border-top-left-radius', '0px')
+  await expect(page.locator('.workspaceLayout aside')).toHaveCSS('border-top-left-radius', '0px')
+  for (const pane of ['.chat', '.preview']) {
+    await expect(page.locator(pane)).toHaveCSS('border-top-left-radius', '16px')
+    await expect(page.locator(pane)).toHaveCSS('border-top-width', '1px')
+  }
   await expect(page.locator('.composer .send')).toHaveCSS('border-top-left-radius', '6px')
   await button('关闭 睡眠干预效果报告.pdf').click()
   await expect(page.getByText('从左侧文件栏选择文件，或打开对话中的附件。')).toBeVisible()
@@ -71,8 +103,30 @@ try {
   ]) await field(label).fill(value)
   await button('保存并启用').click()
 
+  const editor = field('消息')
+  const composer = page.locator('.composer')
+  await expect(field('聊天模型')).toBeVisible()
+  await expect(button('发送')).toBeDisabled()
+  const unfocusedBorder = await composer.evaluate(element => getComputedStyle(element).borderColor)
+  await editor.focus()
+  await expect(editor).toHaveCSS('outline-style', 'none')
+  assert.notEqual(await composer.evaluate(element => getComputedStyle(element).borderColor), unfocusedBorder)
+  assert.ok((await editor.boundingBox()).y < (await field('聊天模型').boundingBox()).y)
+  await page.setViewportSize({width: 900, height: 700})
+  await expect.poll(() => composer.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+  await expect(button('上下文用量')).toBeInViewport()
+  await expect(field('历史上下文（字符）')).toHaveCount(0)
+  await expect(button('发送')).toBeInViewport()
+  if (process.env.EIAGENT_COMPOSER_SCREENSHOT) {
+    await editor.focus()
+    await composer.screenshot({path: process.env.EIAGENT_COMPOSER_SCREENSHOT})
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+
   const original = '原问题'
-  const markdown = '**原样复制**\n\n- 第二行'
+  const command = 'pip install pygame'
+  const code = 'def greet():\n    print("你好 <world> & friends")\n\n    return 42'
+  const markdown = ['**原样复制**', '- 第二行有 `snake.py`', '```\n' + command + '\n```', '```python\n' + code + '\n```'].join('\n\n')
   let attempts = 0
   await page.route('https://provider.example/v1/chat/completions', async route => {
     assert.deepEqual(route.request().postDataJSON().messages, [{role: 'user', content: original}])
@@ -97,6 +151,26 @@ try {
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   assert.equal(copied.replaceAll('\r\n', '\n'), markdown)
   assert.equal(attempts, 2)
+  const copyCode = page.getByRole('button', {name: '复制代码', exact: true})
+  await expect(copyCode).toHaveCount(2)
+  await expect(page.getByText('snake.py', {exact: true})).toHaveCount(1)
+  await copyCode.first().focus()
+  await copyCode.first().press('Enter')
+  const blocks = page.locator('.reply .codeBlock')
+  await expect(blocks.first().getByRole('status')).toHaveText('已复制')
+  await expect(blocks.last().getByRole('status')).toBeEmpty()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command)
+  await copyCode.last().click()
+  await expect(blocks.last().getByRole('status')).toHaveText('已复制')
+  await expect(copyCode.last()).toHaveText('已复制')
+  assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), code)
+  if (process.env.EIAGENT_CODE_SCREENSHOT) {
+    await page.setViewportSize({width: 900, height: 700})
+    await expect(copyCode.last()).toBeInViewport()
+    await blocks.last().screenshot({path: process.env.EIAGENT_CODE_SCREENSHOT})
+    await page.setViewportSize({width: 1440, height: 900})
+  }
+  await expect(copyCode.last()).toHaveText('复制')
 
   await button('新建任务').click()
   const temporary = taskRow('新任务')

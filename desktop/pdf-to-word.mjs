@@ -5,9 +5,9 @@ import path from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
+import {ocrScript} from './ocr-extension.mjs'
 
 const run = promisify(execFile)
-const script = fileURLToPath(new URL('./pdf-to-word.py', import.meta.url))
 const localPython = fileURLToPath(new URL('../.venv-ocr/Scripts/python.exe', import.meta.url))
 
 export function validatePdf(bytes) {
@@ -33,7 +33,7 @@ export function modelProgress(report) {
   }
 }
 
-export function registerPdfToWord(ipcMain, win, dialog, checkSender) {
+export function registerPdfToWord(ipcMain, win, dialog, checkSender, ocr) {
   let current
   win.on('close', event => {
     if (!current) return
@@ -48,6 +48,7 @@ export function registerPdfToWord(ipcMain, win, dialog, checkSender) {
     checkSender(event)
     const invalid = validatePdf(bytes)
     if (invalid) return {error: invalid}
+    if (ocr && ocr.status !== 'ready') return {error: 'install'}
     const inputBytes = Buffer.from(bytes)
     if (current) {
       if (current.name !== name || !current.bytes.equals(inputBytes)) return {error: 'busy'}
@@ -75,12 +76,20 @@ export function registerPdfToWord(ipcMain, win, dialog, checkSender) {
       const output = path.join(directory, 'converted.docx')
       await writeFile(input, bytes)
       if (signal.aborted) return {canceled: true}
-      const python = process.env.EIAGENT_OCR_PYTHON || localPython
+      const bundled = ocr?.directory
+      const python = process.env.EIAGENT_OCR_PYTHON || (bundled ? path.join(bundled, 'python', 'python.exe') : localPython)
+      const modelDirectory = bundled ? path.join(bundled, 'ocr-models') : undefined
       try {
-        const processResult = run(python, ['-I', '-X', 'utf8', script, input, output], {
+        const processResult = run(python, ['-I', '-B', '-X', 'utf8', ocrScript, input, output], {
           windowsHide: true, timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024,
+          cwd: modelDirectory,
           signal,
-          env: {...process.env, PADDLE_PDX_MODEL_SOURCE: process.env.PADDLE_PDX_MODEL_SOURCE || 'bos'},
+          env: {...process.env, PADDLE_PDX_MODEL_SOURCE: process.env.PADDLE_PDX_MODEL_SOURCE || 'bos', ...(bundled ? {
+            // Paddle's native model loader cannot open absolute Windows paths containing Chinese characters.
+            EIAGENT_OCR_MODELS: '.',
+            PADDLE_PDX_CACHE_HOME: path.join(bundled, 'model-cache'),
+            PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: '1',
+          } : {})},
         })
         createInterface({input: processResult.child.stderr}).on('line', modelProgress(report))
         createInterface({input: processResult.child.stdout}).on('line', line => {

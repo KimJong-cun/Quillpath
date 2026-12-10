@@ -10,12 +10,27 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     skill: id => ipcRenderer.invoke('codex:skill', id),
   },
   previewWordPdf: bytes => ipcRenderer.invoke('word:preview-pdf', bytes),
+  previewPresentationPdf: bytes => ipcRenderer.invoke('ppt:preview-pdf', bytes),
+  browser: {
+    run: (page, name, args) => ipcRenderer.invoke('browser:tool', page, name, args),
+  },
   wordApproval: {
     read: task => ipcRenderer.invoke('word-approval:read', task),
     save: (task, checkpoint) => ipcRenderer.invoke('word-approval:save', task, checkpoint),
     decide: (task, id, decision) => ipcRenderer.invoke('word-approval:decide', task, id, decision),
     clear: (task, id) => ipcRenderer.invoke('word-approval:clear', task, id),
   },
+  watchOcrExtension: onStatus => {
+    let active = true
+    let received = false
+    const listener = (_, status) => { received = true; onStatus(status) }
+    ipcRenderer.on('pdf:ocr-status', listener)
+    void ipcRenderer.invoke('pdf:ocr-status').then(status => {
+      if (active && !received) onStatus(status)
+    }).catch(() => {})
+    return () => { active = false; ipcRenderer.removeListener('pdf:ocr-status', listener) }
+  },
+  retryOcrExtension: () => ipcRenderer.invoke('pdf:ocr-retry'),
   convertPdfToWord: async (bytes, name, onProgress) => {
     const requestId = ++pdfConversionId
     const listener = (_, id, progress) => { if (id === requestId) onProgress(progress) }
@@ -35,6 +50,8 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     cancel: id => ipcRenderer.invoke('image-extension:cancel', id),
   },
   workspace: {
+    office: (id,task,action,input) => ipcRenderer.invoke('workspace:office',id,task,action,input),
+    readPresentationDraft: (id,task,proposal) => ipcRenderer.invoke('workspace:office',id,task,'read-presentation',{proposal}),
     code: (id,name,args) => ipcRenderer.invoke('workspace:code',id,name,args),
     onChanged: callback => {
       const listener = (_, id, paths) => callback(id, paths)

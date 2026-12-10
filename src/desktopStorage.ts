@@ -1,10 +1,14 @@
 import type {Config, ToolCursor} from './Providers'
+import type {ContextSummary} from './conversationContext'
+import type {DocumentComparison} from './documentComparisons'
 import type {DesktopWorkspaceBridge} from './workspaceFiles'
 import type {DocumentDraft, DocumentSource} from './documents'
 import type {DesktopImageBridge} from './imageTools'
 import {interruptExecution, type ExecutionAttempt} from './execution'
+import type {DesktopBrowserBridge} from './browserTools'
 
-export type WordPdfResult = {pdf: Uint8Array<ArrayBuffer>} | {error: string}
+export type OfficePdfResult = {pdf: Uint8Array<ArrayBuffer>} | {error: string}
+export type OcrExtensionStatus = 'pending' | 'packages' | 'models' | 'ready' | 'failed'
 export type PdfWordProgress = {stage: 'prepare'} | {stage: 'save'}
   | {stage: 'download', model: string, percent?: number}
   | {stage: 'recognize', completed: number, total: number}
@@ -25,13 +29,17 @@ declare global {
         skills(): Promise<{id:number,name:string}[]>
         skill(id:number): Promise<string>
       }
-      previewWordPdf(bytes: ArrayBuffer): Promise<WordPdfResult>
+      previewWordPdf(bytes: ArrayBuffer): Promise<OfficePdfResult>
+      previewPresentationPdf(bytes: ArrayBuffer): Promise<OfficePdfResult>
+      browser: DesktopBrowserBridge
       wordApproval: {
         read(task: string): Promise<RestoredWordApproval | null>
         save(task: string, checkpoint: WordCheckpoint): Promise<void>
         decide(task: string, id: string, decision: boolean): Promise<boolean>
         clear(task: string, id?: string): Promise<void>
       }
+      watchOcrExtension(onStatus: (status: OcrExtensionStatus) => void): () => void
+      retryOcrExtension(): Promise<void>
       convertPdfToWord(bytes: ArrayBuffer, name: string, onProgress: (progress: PdfWordProgress) => void):
         Promise<{saved: true} | {canceled: true} | {error: string}>
       workspace: DesktopWorkspaceBridge
@@ -41,6 +49,7 @@ declare global {
 }
 
 export type ReviewedDocument = {file: File, applied: boolean, path?: string, source?: DocumentSource}
+export type ReviewedFile = {id: string, name: string, outcome: '已保留' | '已撤销' | '已允许写入' | '已拒绝写入'}
 export type Message = {
   text: string
   user: boolean
@@ -48,6 +57,7 @@ export type Message = {
   documentSelection?: {proposalId: string, text: string, original: boolean}
   reviewedDocument?: ReviewedDocument
   reviewedDocuments?: ReviewedDocument[]
+  reviewedFiles?: ReviewedFile[]
   attachments?: number[]
   pastedImages?: File[]
   images?: {workspace:string, path:string}[]
@@ -58,8 +68,12 @@ export type Message = {
   failed?: boolean
   wordApprovalId?: string
   wordApprovalDone?: string
+  contextUsage?: {provider: string, model: string, tokens: number}
+  documentComparisons?: DocumentComparison[]
+  documentComparisonError?: string
 }
-export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[], document?: DocumentDraft}
+export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
+  document?: DocumentDraft, contextSummary?: ContextSummary}
 
 type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[]}
 export type SavedPdf = {id: string, file: File}

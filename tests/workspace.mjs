@@ -17,6 +17,7 @@ try {
   const page = await browser.newPage({viewport:{width:1440,height:900}})
   await page.goto('http://127.0.0.1:5173')
   const ready = () => page.locator('canvas[data-ready="true"]').first().waitFor()
+  await page.locator('aside').getByRole('button', {name: '睡眠干预效果报告.pdf', exact: true}).click()
   await ready()
   await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
   for (const handle of await page.getByRole('separator').all()) {
@@ -68,7 +69,15 @@ try {
     width: el.offsetWidth - el.clientWidth,
     thumbHeight: el.clientHeight ** 2 / el.scrollHeight,
   }))
-  assert.ok(scrollbar.width > 0)
+  assert.equal(scrollbar.width, 10)
+  for (const pane of [paper, page.locator('.messages'), page.locator('aside')]) {
+    const appearance = await pane.evaluate(el => ({
+      track: getComputedStyle(el, '::-webkit-scrollbar-track').backgroundColor,
+      button: getComputedStyle(el, '::-webkit-scrollbar-button').display,
+      corner: getComputedStyle(el, '::-webkit-scrollbar-corner').backgroundColor,
+    }))
+    assert.deepEqual(appearance, {track: 'rgba(0, 0, 0, 0)', button: 'none', corner: 'rgba(0, 0, 0, 0)'})
+  }
   const scrollbarX = box.x + box.width - scrollbar.width / 2
   const thumbY = box.y + scrollbar.thumbHeight / 2
   await page.mouse.move(scrollbarX, thumbY)
@@ -150,6 +159,7 @@ try {
   })
   try {
     await lazy.goto('http://127.0.0.1:5173')
+    await lazy.locator('aside').getByRole('button', {name: '睡眠干预效果报告.pdf', exact: true}).click()
     await expect(lazy.getByText('正在加载 PDF…', {exact: true})).toBeVisible()
   } finally {
     showPdf()

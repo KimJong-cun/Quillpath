@@ -36,7 +36,7 @@ await closed
 
 if (process.env.EIAGENT_TEST_OCR === '1') {
   const {execFileSync} = await import('node:child_process')
-  const {mkdir, mkdtemp, readFile, rm} = await import('node:fs/promises')
+  const {mkdir, mkdtemp, readFile, rm, readdir} = await import('node:fs/promises')
   const {tmpdir} = await import('node:os')
   const {join, resolve} = await import('node:path')
   const {_electron} = await import('playwright')
@@ -46,6 +46,8 @@ if (process.env.EIAGENT_TEST_OCR === '1') {
   const workspace = join(root, 'workspace')
   const pdf = join(workspace, '中文扫描.pdf')
   const output = join(root, '中文识别.docx')
+  const executable = process.env.EIAGENT_TEST_EXECUTABLE
+  const cache = join(root, 'cache')
   const python = process.env.EIAGENT_OCR_PYTHON || resolve('.venv-ocr/Scripts/python.exe')
   let app
   try {
@@ -71,7 +73,20 @@ for line in ("第一页研究报告", "第二页试验结果"):
 pages[0].save(sys.argv[1], save_all=True, append_images=pages[1:], resolution=96)
 `, pdf], {timeout: 20_000})
     const original = await readFile(pdf)
-    app = await _electron.launch({args: ['desktop/main.mjs', '--user-data-dir=' + join(root, 'profile')], timeout: 20_000})
+    const env = {...process.env}
+    const proxy = {HTTPS_PROXY: env.HTTPS_PROXY, NO_PROXY: env.NO_PROXY}
+    if (executable) {
+      delete env.EIAGENT_OCR_PYTHON
+      env.PADDLE_PDX_CACHE_HOME = cache
+      env.HTTPS_PROXY = 'http://127.0.0.1:1'
+      env.NO_PROXY = ''
+    }
+    app = await _electron.launch({
+      ...(executable ? {executablePath: resolve(executable)} : {}),
+      args: [...(executable ? [] : ['desktop/main.mjs']), '--user-data-dir=' + join(root, 'profile')],
+      env, timeout: 20_000,
+    })
+    app.process().stderr?.on('data', chunk => process.stderr.write(chunk))
     await app.evaluate(({dialog}, {workspace, output}) => {
       dialog.showOpenDialog = async () => ({canceled: false, filePaths: [workspace]})
       dialog.showSaveDialog = async () => ({canceled: false, filePath: output})
@@ -82,8 +97,25 @@ pages[0].save(sys.argv[1], save_all=True, append_images=pages[1:], resolution=96
     await expect(page.getByLabel('PDF 第 1 页')).toHaveAttribute('data-ready', 'true')
     await expect(page.getByRole('link', {name: '下载 PDF'})).toHaveCount(0)
     await expect(page.getByRole('combobox', {name: '识别模式'})).toHaveCount(0)
+    const convert = page.getByRole('button', {name: '转为 Word'})
+    if (executable) {
+      const retry = page.getByRole('button', {name: '重试安装 OCR'})
+      await expect(retry).toBeVisible({timeout: 60_000})
+      await expect(convert).toBeDisabled()
+      await app.evaluate((_, proxy) => {
+        for (const [key, value] of Object.entries(proxy)) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      }, proxy)
+      await retry.click()
+      await expect(page.getByText('正在下载并安装 OCR 扩展…')).toBeVisible()
+      await expect(convert.and(page.locator(':enabled')).or(retry)).toBeVisible({timeout: 20 * 60 * 1000})
+      await expect(convert).toBeEnabled()
+      assert.equal((await readdir(join(root, 'profile', 'extensions'))).filter(name => name.startsWith('ocr-v1-')).length, 1)
+    }
     const started = performance.now()
-    await page.getByRole('button', {name: '转为 Word'}).click()
+    await convert.click()
     await expect(page.getByRole('progressbar', {name: '识别进度'})).toBeVisible({timeout: 120_000})
     const result = page.getByText('Word 文档已保存。').or(page.locator('.readerTools [role=alert]'))
     await expect(result).toBeVisible({timeout: 30 * 60 * 1000 + 30_000})
@@ -94,6 +126,12 @@ pages[0].save(sys.argv[1], save_all=True, append_images=pages[1:], resolution=96
     assert.match(xml, /<w:tbl>/)
     assert.match(xml, /<w:t[^>]*>Speed<\/w:t>/)
     assert.deepEqual(await readFile(pdf), original)
+    if (executable) {
+      assert.deepEqual(await readdir(join(cache, 'official_models')).catch(error => {
+        if (error.code === 'ENOENT') return []
+        throw error
+      }), [], 'Packaged OCR should use extension models with an empty external cache')
+    }
     console.log(`PDF OCR lightweight: ${((performance.now() - started) / 1000).toFixed(1)} s`)
   } finally {
     await app?.close()

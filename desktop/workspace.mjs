@@ -1,4 +1,4 @@
-import {app, dialog, ipcMain, net} from 'electron'
+import {app, dialog, ipcMain, net, shell} from 'electron'
 import {createHash, randomUUID} from 'node:crypto'
 import {watch} from 'node:fs'
 import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url'
 import {initializeWorkspace} from './init-workspace.mjs'
 import {codingSession} from './coding.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
+import {officeSession} from './office/session.mjs'
 
 const agentReadLimit = 32 * 1024 * 1024
 
@@ -36,7 +37,36 @@ export function registerWorkspaceHandlers(window, checkSender) {
   const record = path.join(app.getPath('userData'), 'last-workspace.json')
   const roots = new Map()
   const coding = codingSession()
+  const office = officeSession(undefined, async () => {
+    const {response} = await dialog.showMessageBox(window, {
+      type: 'question',
+      title: '启用 Excel 工具',
+      message: '允许 Microsoft Excel 连接 EIagent 的本机加载项？',
+      detail: 'EIagent 将为当前 Windows 用户生成用于 localhost 加载项的开发证书。Windows 可能另行显示信任确认窗口。',
+      buttons: ['取消', '继续设置'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    return response === 1
+  })
   window.once('closed', () => {void coding.close().catch(console.error)})
+  window.once('closed', () => {void office.close().catch(console.error)})
+  ipcMain.handle('workspace:office', async (event, id, task, action, input) => {
+    checkSender(event)
+    const root = await resolveEntry(id, [])
+    switch (action) {
+      case 'run': return office.run(root, task, input.name, input.args, input.request)
+      case 'cancel': return office.cancel(root, task, input.request)
+      case 'decide': return office.decide(root, task, input.proposal, input.keep)
+      case 'read-presentation': return readBoundedFile(office.presentationPath(root, task, input.proposal))
+      case 'preview': {
+        const error = await shell.openPath(await office.preview(root, task, input.proposal))
+        if (error) throw Error(error)
+        return
+      }
+      default: throw Error('未知 Office 工具操作')
+    }
+  })
   ipcMain.handle('workspace:code',async (event,id,name,args)=>{
     checkSender(event)
     const root = await resolveEntry(id,[])

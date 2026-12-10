@@ -10,6 +10,8 @@ type DesktopWorkspace = {id: string, name: string, identity: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
 export type DesktopWorkspaceBridge = {
+  office?(id:string,task:string,action:'run'|'cancel'|'decide'|'preview',input:Record<string,unknown>):Promise<unknown>
+  readPresentationDraft(id: string, task: string, proposal: string): Promise<DesktopFile>
   code(id:string,name:string,args:Record<string,unknown>):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   choose(): Promise<DesktopWorkspace | null>

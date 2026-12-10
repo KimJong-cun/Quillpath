@@ -1,5 +1,6 @@
 """Convert a PDF to one editable DOCX with PP-StructureV3."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,14 +17,26 @@ def create_pipeline():
     table["use_ocr_model"] = False
     table["SubPipelines"]["GeneralOCR"] = config["SubPipelines"]["GeneralOCR"]
     config["SubPipelines"]["TableRecognition"] = table
+    models = os.environ.get("EIAGENT_OCR_MODELS")
+
+    def model_dir(name):
+        return str(Path(models) / name) if models else None
+
+    table_model = table["SubModules"]["TableStructureRecognition"]
+    table_model["model_dir"] = model_dir(table_model["model_name"])
     return PPStructureV3(
         paddlex_config=config,
         device="cpu",
         cpu_threads=4,
         enable_mkldnn=False,
         layout_detection_model_name="PP-DocLayout-M",
+        layout_detection_model_dir=model_dir("PP-DocLayout-M"),
         text_detection_model_name="PP-OCRv5_mobile_det",
+        text_detection_model_dir=model_dir("PP-OCRv5_mobile_det"),
         text_recognition_model_name="PP-OCRv5_mobile_rec",
+        text_recognition_model_dir=model_dir("PP-OCRv5_mobile_rec"),
+        textline_orientation_model_dir=model_dir("PP-LCNet_x1_0_textline_ori"),
+        table_classification_model_dir=model_dir("PP-LCNet_x1_0_table_cls"),
         layout_threshold=0.5,
         layout_merge_bboxes_mode="union",
         use_doc_orientation_classify=False,

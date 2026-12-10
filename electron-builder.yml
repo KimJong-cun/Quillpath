@@ -8,6 +8,13 @@ files:
   - desktop/**/*
   - demos/file-diff/word-pdf.mjs
   - demos/file-diff/word-pdf.vbs
+  - LICENSE
+  - '!desktop/office/build-pi.mjs'
+extraResources:
+  - from: .package-runtime/runtime
+    to: eiagent-runtime
+    filter:
+      - '**/*'
 win:
   target: nsis
   artifactName: EIagent-Setup-${version}-${arch}.${ext}

@@ -1,6 +1,138 @@
 # EIagent 开发交接
 
-先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-004 的文档处理方案，以及现有界面和本地存储的验收条件。
+先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-006 的文档处理方案，以及现有界面和本地存储的验收条件。
+
+## 首次联网安装 OCR（DOC-004、PKG-001）
+
+[Windows 打包准备](../scripts/prepare-win-runtime.ps1)保留 Office 所需的嵌入式 Python 和 pip。[OCR 扩展](../desktop/ocr-extension.mjs)首次启动时后台下载识别依赖和模型，准备完成后才把扩展移到用户数据目录中的正式位置。[PDF 工具栏](../src/Reader.tsx)显示安装阶段和失败重试，完成后自动启用「转为 Word」。
+
+构建、依赖检查、桌面预览及扩展状态测试通过。使用打包版和空用户数据目录验证了断网失败、恢复联网后重试、下载模型和两页中文扫描 PDF 导出，核对了可编辑表格及原文件字节。NSIS 安装包已生成在 `release/EIagent-Setup-0.1.0-x64.exe`，体积由 530,404,402 字节降为 273,739,652 字节。下一步可在独立 Windows 环境走一遍安装向导。
+
+GitHub 更新使用 `v0.1.1`。[应用清单](../package.json)、[依赖锁定文件](../package-lock.json)和[使用说明](usage.md)已同步版本号。`npm.cmd run package:win` 生成 `release/EIagent-Setup-0.1.1-x64.exe`，大小为 273,739,621 字节，SHA-256 为 `51dbdb047434dd2b911b651682fa08d42bccf659722c57aad5172de6a9614f61`。实测 `npm.cmd run check:deps`、OCR 扩展、桌面存储、预览、浏览器共享、文档工具及 Word 审阅恢复通过。发布附件使用 Release 草稿。按 PKG-001，正式发布前需在干净的 Windows 环境验证安装、启动、DOCX 审阅和导出。
+
+## 文档和代码审阅标记（DOC-006）
+
+DOC-006 打开对话中的文档对比后自动标记「已查看」。Word 段落决定同步到[对应卡片](../src/main.tsx)，全部接受为绿、部分处理为黄、全部拒绝为红。审阅决定随任务保存，由 [Word 审阅](../src/DocumentReview.tsx)重新载入。构建和桌面文档回归通过，验证了全部接受标记及重开后的恢复。重启源码版即可查看。
+
+文档应用或放弃后在原回复显示「已审阅」及处理结果。授权文本、Office 待审副本的保留或撤销，以及逐次确认的工作区代码写入，按发起工具的回复保存处理结果。自动写入没有用户审阅标记。构建、授权文本回归及桌面文档回归通过，验证了文档应用、代码写入确认及代码标记的重启恢复。
+
+## Anthropic 风格的暖色界面（UI-005、UI-007）
+
+UI-007 按反馈略微降低夜间 Word 审阅窗外框、工具栏和侧栏的陶土色饱和度。样式位于 [工作台](../src/style.css)和 [Word 审阅补丁](../demos/docx-diff/two-pane.patch)。构建及桌面文档回归通过，验证了工具栏、高亮深色文字和白色纸面。补丁的 CSS 部分通过反向应用检查。下一步是在桌面端确认色调。
+
+UI-007 按反馈降低夜间模式的棕调，工作台和 Word 审阅改用略偏冷的中性灰，陶土色保留给主要操作。构建、基础界面和桌面预览回归通过，PDF 白纸及 Word 原色保持。
+
+UI-007 增加浅棕灰底板和陶土色控件的暖灰夜间模式，可在通用设置切换，选择随重启恢复。夜间配色应用到工作台、设置和内嵌 Word 审阅工具栏，PDF 与 Word 文档保持白纸及原有文字颜色。构建、基础界面、启用 Word 的桌面预览和常规文档审阅回归通过。
+
+2026 年 12 月 10 日，参考 Awesome Design MD 的 Anthropic 条目调整[工作台](../src/style.css)、设置、菜单、预览工具栏、图片扩展和[内嵌 Word 审阅](../demos/docx-diff/two-pane.patch)。按用户确认，暖色是唯一的浅色外观。旧色调偏好不再参与渲染，PDF 和 Word 预览保留文档原色。
+
+按反馈加暖背景、侧栏和预览底板，主操作使用陶土色，并加大对话标题、采用燕麦色圆角预览标签。内嵌 Word 审阅同步配色。本轮通过构建、基础界面和桌面文件预览回归，查看了工作台和设置截图。
+
+UI-001、UI-002 三栏改为与窗口同底色的工作空间侧栏、独立圆角对话面板和独立圆角预览面板。拖拽手柄在栏间留缝内显示，窄窗口缩小留缝和圆角。构建、基础界面及桌面网页共享回归通过，检查了 1440 × 900 和 480 × 660 的三栏截图。
+
+`npm.cmd run build`、`node tests/basic-ui.mjs`、`node tests/browser-sharing.mjs`、`node tests/image-tools.mjs` 和启用 `EIAGENT_TEST_WORD=1` 的 `node tests/desktop-preview.mjs` 通过。检查了桌面与窄屏工作台，以及 Word 双栏审阅截图。源码桌面版可退出后通过 [EIagent.cmd](../EIagent.cmd) 重开。
+
+## 文档迭代对比和上下文圆环（DOC-006、AGENT-003）
+
+DOC-006 修复长对话中文档卡片撑出窗口底部空白的问题。将隐藏目录文字的定位限制在[卡片内部](../src/style.css)。构建与桌面文档回归通过，验证长对话不会产生外层滚动。重启源码版即可查看。
+
+DOC-006 将对话里的文档对比入口改为紧凑卡片，按对话栏宽度并排或换行，悬停可查看完整路径。修改见 [卡片渲染](../src/main.tsx)和 [样式](../src/style.css)。构建及 [桌面文档回归](../tests/document-tools.mjs)通过，验证了两种栏宽的排列和现有对比入口。重启源码桌面版即可查看。
+
+2026 年 12 月 10 日，[工作台](../src/main.tsx)通过[文档快照](../src/documentComparisons.ts)为工作区脚本修改的 Word、Markdown 和 PDF 保存原稿及改良稿。覆盖文件从写入前的快照取原稿，另存或导出用工具参数里的路径配对，亦可使用本轮唯一读取的同格式文档。缺原稿时，模型通过程序状态工具补报路径。长时间运行的程序按声明的输出路径读取结果。对比随任务保存，旧任务可以在[文档迭代](../src/DocumentIteration.tsx)手动选择两份文件。工作稿建议继续用原审批流程，处理后的回复保留本轮对比。
+
+[供应商设置](../src/Providers.tsx)按模型保存上下文窗口。所有模型统一默认 500,000 token，手动设置优先，清空后恢复默认值。[输入区圆环](../src/ContextUsage.tsx)显示下一次输入的估算用量，并呈现供应商回传的上一轮总量。圆环和 `/compact` 可请求摘要，后续发送用摘要替换已压缩的历史。上下文窗口用于估算，实际请求容量由供应商决定。
+
+[桌面文档回归](../tests/document-tools.mjs)覆盖后台脚本另存、覆盖、漏报补配对、Word/PDF 双栏预览、已放弃建议，以及手动补选后磁盘原稿变动时的重启回看。[供应商回归](../tests/providers.mjs)覆盖默认值、模型级覆盖、压缩失败后重试、保留草稿、圆环和 `/compact`。启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test`、`node tests/providers.mjs`、`node tests/basic-ui.mjs` 和 `npm.cmd run check:deps` 均通过。查看了实际 Word 双栏和窄栏圆环截图。源码版退出后用 [EIagent.cmd](../EIagent.cmd) 重开可加载构建，现有安装包沿用原版本。
+
+DOC-006 首次生成 Word 的对比已修复。[内置文档工具](../src/documents.ts)沿用建议中的空白底稿，审阅结束时由[工作台](../src/main.tsx)保存前后两份文件。[脚本对比](../src/documentComparisons.ts)为标记为新建的 `.docx` 复用空白 Word 生成逻辑。`npm.cmd run build`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `node tests/document-tools.mjs` 通过。回归验证脚本生成和内置工具新建两条路径的回复入口、双栏对比和重启回看。源码版退出后用 [EIagent.cmd](../EIagent.cmd) 重开。
+
+AGENT-003 默认值修正移除了模型列表 `context_length` 对窗口估算的影响。`node tests/providers.mjs` 先复现手动填写模型 ID 时窗口显示「未知」，修正后通过，覆盖模型列表加载、旧配置重载、模型级覆盖和清空恢复。`npm.cmd run build` 通过。重新运行 [EIagent.cmd](../EIagent.cmd) 可加载源码构建。
+
+AGENT-003 参考本机 VS Code Codex 扩展 `26.1201.41126` 的设置，移除「历史上下文（字符）」和按字符截断的逻辑。同一任务沿用前文或压缩摘要，旧配置中的字符上限停止生效。`node tests/providers.mjs` 验证设置中没有旧字段、旧上限为 `0` 的配置仍传入上一轮问答，以及压缩行为。`node tests/basic-ui.mjs`、`npm.cmd run build` 和 `npm.cmd run check:deps` 均通过。重新运行 [EIagent.cmd](../EIagent.cmd) 可加载源码构建。
+
+## Agent 连续工具调用（AGENT-002）
+
+2026 年 12 月 10 日，[模型工具循环](../src/Providers.tsx)取消单条回复最多 8 批的限制。每批执行完后继续将结果交回模型，直到模型返回答复、用户停止或模型请求失败。每批 16 个工具的校验、单次模型请求的 90 秒超时及 Word 审批恢复沿用现有实现。当前仍通过供应商的 Chat Completions 接口传递历史，尚未接入同轮自动上下文压缩。
+
+[Electron 回归](../tests/word-approval-restart.mjs)使用本机模拟模型。旧版在第 8 批复现上限错误。改动后验证 20 批结果全部回传、最终答复正常显示，并在另一轮第 20 批结果回传后点击停止，确认执行中断。设置 `EIAGENT_TEST_WORD=1` 后运行 `npm.cmd test` 通过，`npm.cmd run check:deps` 通过。源码桌面版退出后用 `EIagent.cmd` 重开可加载本次构建，已发布的安装版需重新打包。
+
+## Windows 完整依赖安装包（PKG-002）
+
+2026 年 12 月 10 日确定将可分发的 OCR、PPT Master 和 Pi for Excel 运行依赖随 Windows x64 安装包交付。[打包命令](../package.json)通过[运行环境准备脚本](../scripts/prepare-win-runtime.ps1)把嵌入式 Python 3.13、OCR 轮子依赖和六项模型、PPT Master 官方 Skill 目录、Pi 编译产物和加载项运行依赖交给 [electron-builder](../electron-builder.yml)。Vite 编译进前端产物的库列为构建依赖。使用者无需自行安装 Node.js、Python 或 Git 来使用这些包内功能。
+
+桌面版通过[运行环境路径](../desktop/runtime-paths.mjs)使用安装包内资源。PPT 内容生成和 OCR 转换使用嵌入式 Python。Excel 使用本机 Excel 和 Office.js，证书仅在目标电脑上经用户确认后生成。Word 精确分页和 PPT 分页预览分别使用本机 Word 和 PowerPoint。
+
+启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 与 `npm.cmd run check:deps` 通过。打包应用在清除 Node.js、Python 及 Office 外部运行环境路径后，通过了[中文 PDF 转 Word](../tests/pdf-to-word.mjs)、[Office 桌面工具](../tests/office-ui.mjs)、[浏览器](../tests/browser-sharing.mjs)和 [Word 审批恢复](../tests/word-approval-restart.mjs)验证。OCR 使用空缓存和包内模型，Office 用本机 Excel 验证公式计算、用 PowerPoint 验证预览。
+
+实际 NSIS 安装与卸载均成功，安装目录含中文和空格。首次安装版 OCR 验证发现 Paddle 原生推理无法读取含中文的绝对模型路径。[OCR 调用](../desktop/pdf-to-word.mjs)改为以包内模型目录为子进程工作目录，并传入相对模型路径。使用指向打包应用的中文目录联接再次运行 `node tests/pdf-to-word.mjs`（`EIAGENT_TEST_OCR=1`，`EIAGENT_TEST_EXECUTABLE` 指向该目录），转换成功，耗时 17.2 秒。
+
+中文目录下的 `node tests/office-ui.mjs`、`node tests/browser-sharing.mjs`、`node tests/word-approval-restart.mjs` 同样通过。修复后的打包目录使用 `electron-builder --win nsis --x64 --publish never --prepackaged release/win-unpacked` 重新生成 `release/EIagent-Setup-0.1.0-x64.exe`，退出码为 0，文件大小为 530,404,402 字节（约 506 MiB），SHA-512 与发布元数据一致。应用展开后约 1.75 GiB，包含 77,512 个文件。最终修订包尚未再次执行完整的 NSIS 安装卸载，干净 Windows 虚拟机与首次 Excel 证书信任流程也尚未验证。安装程序未签名。
+
+2026 年 12 月 10 日，将完整安装包发布到 [GitHub v0.1.0 Release](https://github.com/KimJong-cun/EI-agent/releases/tag/v0.1.0)。GitHub API 确认安装包大小为 530,404,402 字节，SHA-256 与本地安装包一致，发布状态为正式版本。安装包包含本地尚未提交的改动，Release 源代码归档对应发布时的远程 main 提交 `6d6903d`，该差异已注明于发布说明。
+
+## 网页缩放与审批（WEB-003）
+
+[网页预览](../src/WebReader.tsx)用 Electron 页面缩放适配预览栏宽度，工具栏可选固定比例。共享时显示彩色描边。[桌面入口](../desktop/main.mjs)为每次公开搜索创建独立会话。[工作台](../src/main.tsx)只对预期的 Bing 结果页自动开启共享，其他网页继续走共享审批。[工具策略](../src/toolAccess.ts)自动放行搜索、读取已共享网页和滚动，填写、点击及共享已有标签需要确认。
+
+参考 [VS Code 浏览器工具](https://code.visualstudio.com/docs/agents/run/browser-tools)的独立会话和已有页面授权，以及 [OpenCode 权限](https://opencode.ai/docs/permissions/)和 [Claude Code 权限](https://code.claude.com/docs/en/permissions)按动作区分自动放行与人工确认的规则。相关 GitHub 项目分别为 [microsoft/vscode](https://github.com/microsoft/vscode)、[anomalyco/opencode](https://github.com/anomalyco/opencode)和 [anthropics/claude-code](https://github.com/anthropics/claude-code)。
+
+2026 年 12 月 9 日，`npm.cmd run build`、`node tests/browser-sharing.mjs`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 通过。桌面回归检查了自动与手动缩放、共享描边、独立 Cookie、跳转授权、拒绝点击、只读模式和撤回。另用本地模拟模型打开并读取了真实 Bing 搜索结果，期间没有审批卡。重开桌面版可使用。
+
+2026 年 12 月 10 日，[工作台](../src/main.tsx)和[网页预览](../src/WebReader.tsx)将搜索等待和网页审批绑定到当前预览状态。离开搜索页或加载失败会立即结束该次工具调用。撤回共享或离开已共享标签会取消原页面的待确认操作。[桌面回归](../tests/browser-sharing.mjs)增加慢搜索、加载失败、审批期间撤回与切标签、切回后恢复手动缩放，以及窄栏缩放入口检查。启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 和 `npm.cmd run check:deps` 均通过。查看了实际 Electron 共享描边截图。本轮网页与模型响应使用本地模拟。重开桌面版可使用。
+
+## 联网方式与界面色调（WEB-002）
+
+[通用设置](../src/Providers.tsx)提供联网方式和浅色、暖色切换。[工作台](../src/main.tsx)在本机保存两项偏好。默认搜索由[工具策略](../src/toolAccess.ts)打开内置浏览器中的 Bing 结果页，共享方式见 WEB-003。原生搜索调用当前供应商的 Responses `web_search`，并把摘要与来源交回本轮工具循环。供应商兼容性错误记入执行记录。
+
+2026 年 12 月 9 日，`node tests/browser-sharing.mjs`、`node tests/basic-ui.mjs`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 通过。回归覆盖两种搜索路径、撤回权限、供应商不支持时的错误、重启恢复偏好与窄窗口设置，搜索请求使用本地模拟。重开桌面版可在「设置 → 通用」调整。
+
+## 内置浏览器共享（WEB-001）
+
+[网页预览](../src/WebReader.tsx)复用桌面版网页标签，用户可以从工具栏主动共享，也可以在对话中同意 Agent 的共享请求。共享限于当前任务、当前标签和同源网页。切换标签、任务、关闭预览栏或跨站跳转时撤回共享。预览栏开启时，切换标签保留原网页状态。
+
+[桌面浏览器工具](../desktop/browser.mjs)只连接工作台的网页实例，在隔离环境中读取页面文字和元素，并按引用执行点击、填入或滚动。[工具策略](../src/toolAccess.ts)把请求共享、读取及操作接入原有的权限、审批与执行记录。「只读」保留网页读取。网页读取结果发送给该轮请求的模型供应商。
+
+2026 年 12 月 9 日，`node tests/browser-sharing.mjs`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 通过。回归使用本地网页及模拟供应商，覆盖拒绝、授权、实时填入和点击、滚动、只读、撤回、跨站、任务和标签切换，以及暖色窄栏。重启桌面版即可使用。
+
+## 工作台滚动条与文档原色（UI-007）
+
+UI-002 的空预览启动按需加载 PDF 解析库。[预览](../src/Reader.tsx)和[正文读取](../src/fileReading.ts)首次使用 PDF 时加载同一模块。主脚本由 1,033.61 kB 降至 699.41 kB。构建、依赖检查、基础界面、桌面预览和桌面文档回归通过。重启源码版即可加载构建。
+
+UI-002 启动时右侧预览为空，示例 PDF 可从左侧文件栏或对话附件手动打开。修改见 [工作台](../src/main.tsx)。构建、桌面预览、基础界面和工作空间回归通过。重启源码版即可查看。
+
+[共享滚动条样式](../src/scrollbars.css)为工作台和 [Word 快速预览](../src/FilePreview.tsx)提供窄滑块和透明轨道，有内容溢出时显示。高对比度模式使用系统滚动条。[工作台样式](../src/style.css)移除了文档染色，[阅读组件](../src/Reader.tsx)复用 PDF 与 PPT 的纸面样式，并在滚动只更新页码时复用页面节点。
+
+2026 年 12 月 9 日，`node tests/basic-ui.mjs`、`node tests/workspace.mjs`、`node tests/office-ui.mjs`、`npm.cmd run check:deps` 和启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test` 通过。检查了浅色和暖色窄栏、滚轮和拖动、PDF 白色纸面，以及 Word 快速预览中的原始字体颜色。
+
+清理了 `.codex` 中 6 份旧测试日志、本轮临时日志和截图，并关闭本轮验证用的 Vite 进程。
+
+## 回复代码块复制（UI-006）
+
+[回复渲染](../src/ReplyMarkdown.tsx)在每个代码块上方添加独立的复制入口，保留代码缩进和空行。按钮原位短暂显示「已复制」。整条回复的 Markdown 复制复用同一剪贴板实现。
+
+2026 年 12 月 9 日，`node tests/basic-ui.mjs`、`npm.cmd test` 和 `npm.cmd run check:deps` 通过。检查了两段代码的剪贴板内容、键盘触发、提示恢复和暖色窄栏。
+
+## 对话输入区（UI-005）
+
+[对话输入区](../src/main.tsx)将编辑区放在附件、权限和模型工具上方。[样式](../src/style.css)用外框显示输入焦点，工具按栏宽换行并在右侧固定发送。供应商名称显示在[模型控件](../src/Providers.tsx)的悬停提示中。「历史上限」保留按字符限制历史消息的设置。
+
+2026 年 12 月 9 日，运行 `node tests/basic-ui.mjs`、`node tests/providers.mjs` 和 `npm.cmd run check:deps`。验证了输入焦点、窄栏换行、发送、权限选择和模型参数保存。
+
+## PowerPoint 预览（OFFICE-004）
+
+[桌面导出](../desktop/office/preview-ppt.mjs)使用本机 PowerPoint 从临时只读副本生成静态 PDF，完成后清理临时文件。转换串行执行，文件监听重复请求相同内容时共享本次导出。[阅读组件](../src/Reader.tsx)复用页面绘制与缩放，在演示模式下逐页显示并提供原始 `.pptx` 下载。[工作台](../src/main.tsx)从项目文件及待审区打开演示。待审稿按工作区与任务校验，保留、撤销或删除任务后关闭相应标签。
+
+当前预览覆盖 Windows 桌面版的静态 `.pptx`，需要本机 Microsoft PowerPoint。2026 年 12 月 9 日，运行 `node tests/office-ui.mjs` 和 `node tests/office-tools.mjs`，验证五页中文演示的待审与工作区预览、缩放、暖色窄栏、权限隔离和原文件字节。
+
+设置 `EIAGENT_TEST_WORD=1` 后运行 `npm.cmd test`，完整回归通过，包含损坏 PPTX、Word 分页和常规 PDF 预览。既有桌面剪贴板断言中途出现空值，最终完整重跑通过。
+
+## Excel 和 PowerPoint（OFFICE-001 至 OFFICE-003）
+
+[Office 工具声明](../src/officeTools.ts)接入现有工具循环和执行记录。[桌面会话](../desktop/office/session.mjs)按工作区及任务隔离副本。Excel 通过临时 Office 加载项调用 Pi 原生的概览、区域读取、单元格写入和公式填充。PPT Master 使用 Quick Generate 检查和导出新演示，已有演示走原生往返流程。双方复用对话区的审批与「待审文件改动」，在用户保留后另存，冲突时保留磁盘原文件。
+
+[安装脚本](../scripts/install-office-tools.ps1)固定 Pi for Excel 和 PPT Master 的上游提交。源码版默认查项目内 `.office-runtime/`，也可由 `EIAGENT_OFFICE_RUNTIME` 指定外置运行目录。现有 Windows 安装包未内嵌该运行环境。关闭应用会收尾本次 Office 副本，待审 Office 文件应在关闭前保留，历史执行记录仍按会话存储。
+
+2026 年 12 月 9 日，运行 `npm.cmd test`、`npm.cmd run check:deps`、`$env:EIAGENT_TEST_EXCEL='1'; node tests/office-tools.mjs` 和 `$env:EIAGENT_TEST_EXCEL='1'; node tests/office-ui.mjs`。使用本机 Excel 验证读取原始实验数据、公式保存和计算值回读，使用 PPT Master 验证关联汇报的 5 页原生文字及指定页修改。桌面版用本机模拟供应商验证工具声明、只读、审批、待审摘要、保留另存及执行记录。开发证书和两项上游运行环境已通过安装脚本复验。
 
 ## Agent 执行记录（AGENT-001）
 
@@ -26,7 +158,7 @@ UI-001、UI-002 的工作台使用直线分栏、浅色和暖色实底、小圆�
 
 通过 `npm.cmd test`、`npm.cmd run check:deps`、`node tests/basic-ui.mjs`、`node tests/providers.mjs` 和 `node tests/codex-import.mjs`。桌面回归使用模拟模型验证搜索、预览、多选、重载恢复和停用后请求内容。已查看浅色、暖色以及窄窗口的实际界面。
 
-`src/main.tsx` 和 `src/style.css` 恢复实色界面，外观只保留浅色和暖色，旧深色配置启动时回退到浅色。暖色降低了工作台、设置和预览纸面的亮度与饱和度。PDF 和快速 Word 预览只在显示时染色。基础界面回归通过，已查看暖色工作台和设置截图。
+`src/main.tsx` 和 `src/style.css` 恢复实色界面，外观只保留浅色和暖色，旧深色配置启动时回退到浅色。暖色降低了工作台和设置的亮度与饱和度。基础界面回归通过，已查看暖色工作台和设置截图。
 
 ## 文档审阅浮窗（DOC-002）
 

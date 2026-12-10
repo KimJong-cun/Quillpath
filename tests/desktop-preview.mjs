@@ -33,7 +33,7 @@ try {
   docx.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   docx.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
   docx.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-    <w:p><w:r><w:t>研究报告</w:t></w:r></w:p>
+    <w:p><w:r><w:rPr><w:color w:val="185AA5"/></w:rPr><w:t>研究报告</w:t></w:r></w:p>
     <w:tbl><w:tr><w:tc><w:p><w:r><w:t>试验结果</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
     <w:p><w:r><w:br w:type="page"/><w:t>第二页正文</w:t></w:r></w:p>
     <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
@@ -47,6 +47,7 @@ try {
   </w:body></w:document>`)
   await writeFile(join(workspace, '长行.docx'), await docx.generateAsync({type:'nodebuffer'}))
   await writeFile(join(workspace, '损坏.docx'), 'invalid zip')
+  await writeFile(join(workspace, '损坏演示.pptx'), 'invalid presentation')
   const fallbackDoc = new Zip()
   fallbackDoc.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>回退正文样本</w:t></w:r></w:p></w:body></w:document>')
   fallbackDoc.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="missing.xml"/></Relationships>')
@@ -57,11 +58,20 @@ try {
   let page = await app.firstWindow()
   page.on('pageerror', error => console.error(error))
   await page.getByRole('button', {name:'配置模型'}).waitFor()
+  await expect(page.locator('.preview')).toHaveCSS('background-color', 'rgb(231, 217, 194)')
+  await expect(page.locator('.pdfPage')).toHaveCount(0)
+  await page.locator('aside').getByRole('button', {name:'睡眠干预效果报告.pdf', exact:true}).click()
+  await expect(page.locator('.pdfPage').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(page.locator('.pdfPage canvas[data-ready=true]').first()).toHaveCSS('mix-blend-mode', 'normal')
   const existingEntries = (await readdir(workspace)).sort()
   await chooseWorkspace(page, workspace)
   await expect(page.getByRole('button', {name:'论文工作空间', exact:true})).toBeVisible()
   assert.deepEqual((await readdir(workspace)).sort(), existingEntries)
   const tree = page.locator('.tree')
+  await tree.getByRole('button', {name:'损坏演示.pptx', exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('无法预览此 PowerPoint 文件')
+  await expect(page.getByRole('link', {name:'下载原文件'})).toHaveAttribute('download', '损坏演示.pptx')
+  await page.getByRole('button', {name:'关闭 损坏演示.pptx', exact:true}).click()
   const iframe = page.getByTitle('Word 文档预览')
   const word = page.frameLocator('iframe[title="Word 文档预览"]')
   await tree.getByRole('button', {name:'报告.docx', exact:true}).click()
@@ -69,6 +79,18 @@ try {
   await expect(word.locator('table')).toContainText('试验结果')
   await expect(word.locator('head meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1)
   await expect(word.locator('html')).toHaveCSS('scrollbar-gutter', 'stable')
+  await expect(iframe).toHaveCSS('mix-blend-mode', 'normal')
+  await expect(word.locator('section').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(word.getByText('研究报告', {exact:true})).toHaveCSS('color', 'rgb(24, 90, 165)')
+  await page.getByRole('button', {name:'设置', exact:true}).click()
+  await page.getByRole('button', {name:'通用', exact:true}).click()
+  await page.getByLabel('界面色调').selectOption('night')
+  await page.getByRole('button', {name:'关闭设置', exact:true}).click()
+  await expect(page.locator('.preview')).toHaveCSS('background-color', 'rgb(85, 90, 96)')
+  await expect(word.locator('section').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(word.getByText('研究报告', {exact:true})).toHaveCSS('color', 'rgb(24, 90, 165)')
+  assert.equal(await word.locator('html').evaluate(el =>
+    getComputedStyle(el, '::-webkit-scrollbar-button').display), 'none')
   assert.equal(await word.locator('section').first().evaluate(section => section.offsetWidth), 794)
   await expect.poll(async () => (await word.locator('section').first().boundingBox()).width)
     .toBeLessThan((await iframe.boundingBox()).width)

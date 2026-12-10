@@ -11,6 +11,9 @@ const data = await mkdtemp(join(tmpdir(), 'eiagent-word-approval-'))
 const executable = process.env.EIAGENT_TEST_EXECUTABLE
 const draftPath = join(data, '论文.docx')
 const documentTool = (name, args) => ({id: name, type: 'function', function: {name, arguments: JSON.stringify(args)}})
+const longToolRun = Array.from({length: 20}, (_, index) => ({
+  ...documentTool('calculate', {a: index, b: 2, operator: '+'}), id: `calculate-${index}`,
+}))
 let app, page
 let requests, change, retries = 0, holdWordReply = false
 const server = createServer(async (request, response) => {
@@ -27,15 +30,23 @@ const server = createServer(async (request, response) => {
   requests.push(last)
   let message = {content: '已结束本轮操作'}
   const prompt = messages.findLast(item => item.role === 'user')?.content
-  if (prompt === '执行失败后重试') {
+  if (prompt === '连续执行工具' || prompt === '停止连续执行') {
+    const completed = messages.filter(item => item.role === 'tool').length
+    if (completed < longToolRun.length) {
+      message = {content: null, tool_calls: [longToolRun[completed]]}
+    } else if (prompt === '停止连续执行') {
+      return
+    } else {
+      message = {content: '已完成全部计算'}
+    }
+  } else if (prompt === '执行失败后重试') {
     if (last.role === 'user') {
       const successful = documentTool('calculate', {a: 1, b: 2, operator: '+'})
       const invalid = documentTool('calculate', {a: '不应写入执行记录的原始参数', b: 2, operator: '+'})
       message = {content: null, tool_calls: ++retries === 1 ? [successful, invalid] : [successful]}
     } else if (retries === 1) return response.writeHead(503).end()
     return response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({choices: [{message}]}))
-  }
-  if (last.role === 'user') {
+  } else if (last.role === 'user') {
     const tool = last.content === '打开论文' ? documentTool('open_document', {path: '论文.docx'}) : documentTool('read_document', {})
     message = {content: null, tool_calls: [tool]}
   } else if (last.tool_call_id === 'read_document') {
@@ -241,9 +252,6 @@ try {
 
   const screenshotDir = process.env.EIAGENT_TEST_ACTIVITY_SCREENSHOTS
   if (screenshotDir) await activity().screenshot({path: join(screenshotDir, 'light.png')})
-  await page.getByRole('button', {name: '布局', exact: true}).click()
-  await page.getByRole('radio', {name: '暖色', exact: true}).check()
-  await page.getByRole('button', {name: '布局', exact: true}).click()
   const window = await app.browserWindow(page)
   await window.evaluate(browserWindow => browserWindow.setSize(860, 760))
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'warm')
@@ -255,7 +263,25 @@ try {
   await page.getByRole('button', {name: '停止生成'}).click()
   await expect(sendButton()).toBeVisible()
   await expect(activity().locator('.executionTools li')).toHaveText([/读取当前或切换前的工作稿.*已中断/])
-  console.log('Word approval, task progress, retries and execution history survive restart.')
+
+  await page.getByLabel('权限模式').selectOption('全部同意')
+  requests.length = 0
+  await send('连续执行工具')
+  await expect(sendButton()).toBeVisible()
+  await expect(page.locator('.reply').last()).toContainText('已完成全部计算')
+  assert.deepEqual(requests.slice(1).map(({role, tool_call_id, content}) => [role, tool_call_id, content]),
+    longToolRun.map(({id}, index) => ['tool', id, String(index + 2)]))
+  await openActivity()
+  await expect(activity().locator('.executionTools li')).toHaveText(longToolRun.map(() => /四则运算.*成功/))
+
+  requests.length = 0
+  await send('停止连续执行')
+  await expect.poll(() => requests.length).toBe(longToolRun.length + 1)
+  await page.getByRole('button', {name: '停止生成'}).click()
+  await expect(sendButton()).toBeVisible()
+  await expect(activity()).toContainText('已停止生成')
+  assert.equal(requests.length, longToolRun.length + 1)
+  console.log('Word approval, task progress, retries, long tool runs and interruption passed.')
 } finally {
   await app?.close().catch(() => {})
   await new Promise(resolve => server.close(resolve))

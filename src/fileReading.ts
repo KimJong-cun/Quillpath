@@ -1,5 +1,4 @@
 import {openWord, paragraphText} from '../demos/file-diff/compare.js'
-import {getDocument} from './pdfDocument'
 
 const maxFileBytes = 32 * 1024 * 1024
 const chunkLength = 64 * 1024
@@ -36,6 +35,7 @@ function plainText(bytes: Uint8Array, requested: unknown) {
 }
 
 async function readPdfPage(bytes: Uint8Array, page: number, offset: number) {
+  const {getDocument} = await import('./pdfDocument')
   const task=getDocument({data:bytes})
   try{
     const pdf=await task.promise

@@ -89,7 +89,7 @@ index 3979559..9b18d6b 100644
        "version": "4.64.8",
        "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.64.8.tgz",
 diff --git a/src/App.tsx b/src/App.tsx
-index 981a519..432ccdf 100644
+index 981a519..75b52e6 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -1,3 +1,4 @@
@@ -188,7 +188,7 @@ index 981a519..432ccdf 100644
  import { useKeyboardShortcuts, type ShortcutAction } from './ui/useKeyboardShortcuts';
  import { registerServiceWorker } from './serviceWorker';
  
-@@ -81,22 +122,104 @@ type Confirmation =
+@@ -81,22 +122,106 @@ type Confirmation =
  
  const paragraphs = (count: number) => (count === 1 ? '1 paragraph' : `${count} paragraphs`);
  
@@ -270,7 +270,9 @@ index 981a519..432ccdf 100644
 +  original: File;
 +  edited: File;
 +  appearance: 'light' | 'warm';
-+  decide: (apply: boolean, file?: File) => void;
++  savedDecisions?: Record<string, Decision>;
++  progress?: (outcome: 'accepted' | 'partial' | 'rejected' | 'viewed', decisions: Record<string, Decision>) => void;
++  decide?: (apply: boolean, file?: File) => void;
 +  paginate?: (file: File) => void;
 +  revise?: (text: string, instruction: string, original: boolean) => void;
 +} } = {}) {
@@ -298,7 +300,7 @@ index 981a519..432ccdf 100644
    const store = storage.status === 'ready' ? storage.store : null;
    const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
    // The review saved by an earlier visit is offered once, before any file is chosen (FR-47).
-@@ -109,33 +232,23 @@ export function App() {
+@@ -109,33 +234,23 @@ export function App() {
  
    const [settings, setSettings] = useCompareSettings();
    const [settingsOpen, setSettingsOpen] = useState(false);
@@ -337,7 +339,7 @@ index 981a519..432ccdf 100644
    const [review, dispatch] = useReducer(decisionsReducer, INITIAL_DECISIONS);
    const [currentItemId, setCurrentItemId] = useState<string | null>(null);
    /** The current change's card in the Edited's panel was closed; it comes back with the next selection (FR-28a). */
-@@ -147,10 +260,6 @@ export function App() {
+@@ -147,10 +262,6 @@ export function App() {
    const [rangeState, setRangeState] = useState<RangeState>(initialRange(null));
    const [picking, setPicking] = useState(false);
    const [rangeOpen, setRangeOpen] = useState(false);
@@ -348,7 +350,21 @@ index 981a519..432ccdf 100644
    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
    /** The comment bubbles the reviewer closed in the Resolved column; not saved (FR-27c). */
    const [closedBubbles, setClosedBubbles] = useState<ReadonlySet<string>>(new Set());
-@@ -184,8 +293,6 @@ export function App() {
+@@ -177,15 +288,19 @@ export function App() {
+       setPendingEdits(saved.edits.length > 0 ? { comparison, edits: saved.edits } : null);
+     } else {
+       setPendingEdits(null);
+-      dispatch({ type: 'clear' });
++      if (comparison && embedded?.savedDecisions) {
++        const known = new Set(comparison.analysis.items.map(item => item.id));
++        const decisions = Object.fromEntries(Object.entries(embedded.savedDecisions).filter(([id]) => known.has(id)));
++        dispatch({ type: 'restore', state: { ...INITIAL_DECISIONS, decisions } });
++      } else {
++        dispatch({ type: 'clear' });
++      }
+       setFormattingExpanded(false);
+       setRangeState(initialRange(suggested));
+     }
      setCurrentItemId(null);
      setPicking(false);
      setRangeOpen(false);
@@ -357,7 +373,7 @@ index 981a519..432ccdf 100644
      setConfirmation(null);
      setClosedBubbles(new Set());
    }
-@@ -265,90 +372,13 @@ export function App() {
+@@ -265,90 +380,13 @@ export function App() {
      () => (comparison ? outOfRangeBlocks(comparison.analysis.index, rangeState.endPoint, positions) : new Set<string>()),
      [comparison, rangeState, positions],
    );
@@ -448,7 +464,7 @@ index 981a519..432ccdf 100644
    const requestRevertChange = useCallback(
      (itemId: string) => {
        const unid = revertable.get(itemId);
-@@ -357,9 +387,8 @@ export function App() {
+@@ -357,9 +395,8 @@ export function App() {
      [revertable],
    );
    const showReverts = (updates: BlockUpdate[]) => {
@@ -459,7 +475,7 @@ index 981a519..432ccdf 100644
    };
  
    // The replay of a resumed review's edits, once the panels show its comparison. Nothing is
-@@ -369,7 +398,7 @@ export function App() {
+@@ -369,7 +406,7 @@ export function App() {
      if (!pendingEdits || editSession?.comparison !== pendingEdits.comparison) return;
      setPendingEdits(null);
      const { updates, skipped } = restoreEdits(pendingEdits.edits);
@@ -468,7 +484,7 @@ index 981a519..432ccdf 100644
      if (skipped > 0) setResumeNotice(skippedEditsNotice(skipped));
    }, [pendingEdits, editSession, restoreEdits]);
  
-@@ -413,11 +442,24 @@ export function App() {
+@@ -413,11 +450,24 @@ export function App() {
      [resolvedSides, positions, rangeState.endPoint],
    );
    const formatting = useMemo(() => formattingItems(items ?? [], range), [items, range]);
@@ -495,7 +511,7 @@ index 981a519..432ccdf 100644
    const itemById = useMemo(() => new Map((items ?? []).map((item) => [item.id, item])), [items]);
    const labelById = useMemo(
      () => new Map(entries.flatMap((entry) => (entry.type === 'item' ? [[entry.item.id, entry.label] as const] : []))),
-@@ -425,11 +467,11 @@ export function App() {
+@@ -425,12 +475,19 @@ export function App() {
    );
    const totals = useMemo(
      () => ({
@@ -507,9 +523,17 @@ index 981a519..432ccdf 100644
 -    [reviewable, formatting, ignored, range, review.decisions],
 +    [paragraphs, cardDecisions, formatting, ignored, range],
    );
++  useEffect(() => {
++    if (!comparison || !embedded?.progress) return;
++    const { total, accepted, rejected } = totals.text;
++    const outcome = accepted === 0 && rejected === 0 ? 'viewed'
++      : accepted === total ? 'accepted' : rejected === total ? 'rejected' : 'partial';
++    embedded.progress(outcome, review.decisions);
++  }, [comparison, embedded, totals.text, review.decisions]);
  
    /** Makes an item the current one; `reveal` scrolls the panels to it (not for a click in a panel). */
-@@ -449,8 +491,8 @@ export function App() {
+   const select = useCallback(
+@@ -449,8 +506,8 @@ export function App() {
    const selectHeading = useCallback((unid: string) => revealBlock(scrollers(), unid, scrollController), [scrollers, scrollController]);
  
    const decide = useCallback((itemId: string, decision: Decision | null) => {
@@ -520,7 +544,7 @@ index 981a519..432ccdf 100644
  
    const setComment = useCallback((itemId: string, text: string | null) => dispatch({ type: 'setComment', itemId, text }), []);
  
-@@ -497,19 +539,20 @@ export function App() {
+@@ -497,19 +554,20 @@ export function App() {
    /** Decides the undecided reviewable items up to and including `itemId`; returns their ids. */
    const decideUntil = useCallback(
      (itemId: string, decision: Decision) => {
@@ -547,7 +571,7 @@ index 981a519..432ccdf 100644
    );
  
    const onShortcut = (action: ShortcutAction) => {
-@@ -517,7 +560,7 @@ export function App() {
+@@ -517,7 +575,7 @@ export function App() {
        setHelpOpen((open) => !open);
        return;
      }
@@ -556,7 +580,7 @@ index 981a519..432ccdf 100644
      if (action === 'next' || action === 'previous') {
        const target = step(order, current ?? null, action === 'next' ? 1 : -1);
        if (target !== null) select(target, true);
-@@ -532,17 +575,16 @@ export function App() {
+@@ -532,17 +590,16 @@ export function App() {
      let decided = [current.id];
      if (action === 'acceptUntil' || action === 'rejectUntil') decided = decideUntil(current.id, decision);
      else decide(current.id, decision);
@@ -577,7 +601,7 @@ index 981a519..432ccdf 100644
    useEffect(() => {
      if (!showCard) return;
      const onKey = (event: KeyboardEvent) => {
-@@ -559,6 +601,7 @@ export function App() {
+@@ -559,6 +616,7 @@ export function App() {
    // The author last downloaded with, for this comparison: it wins over the Edited's own.
    const [usedAuthor, setUsedAuthor] = useState<{ comparison: Comparison; author: string } | null>(null);
    const [exportState, setExportState] = useState<ExportStatus>({ status: 'idle' });
@@ -585,7 +609,7 @@ index 981a519..432ccdf 100644
    const openExport = useCallback(() => {
      setExportState({ status: 'idle' });
      setExportOpen(true);
-@@ -582,12 +625,6 @@ export function App() {
+@@ -582,12 +640,6 @@ export function App() {
    const requestFile = (role: DocumentRole, file: File) =>
      editedBlockIds.length > 0 ? setConfirmation({ type: 'file', role, file, count: editedBlockIds.length }) : setFile(role, file);
  
@@ -598,7 +622,7 @@ index 981a519..432ccdf 100644
    const confirmAction = () => {
      const action = confirmation;
      setConfirmation(null);
-@@ -618,11 +655,15 @@ export function App() {
+@@ -618,11 +670,15 @@ export function App() {
      }
    };
  
@@ -617,7 +641,7 @@ index 981a519..432ccdf 100644
      setExportState({ status: 'running', startedAt: performance.now() });
      try {
        const liveItems = items ?? current.analysis.items;
-@@ -639,22 +680,50 @@ export function App() {
+@@ -639,22 +695,50 @@ export function App() {
          author,
          edits: session?.patches(),
        });
@@ -672,7 +696,7 @@ index 981a519..432ccdf 100644
              original={files.original}
              edited={files.edited}
              onFile={requestFile}
-@@ -678,29 +747,39 @@ export function App() {
+@@ -678,29 +762,39 @@ export function App() {
              navigationDisabled={order.length === 0}
              helpOpen={helpOpen}
              onHelpOpenChange={setHelpOpen}
@@ -680,16 +704,16 @@ index 981a519..432ccdf 100644
 +            threeColumns={true}
            />
          )}
-+        {embedded && (
++        {(embedded?.decide || embedded?.paginate) && (
 +          <div className="toolbar" role="group" aria-label="提交审阅结果">
-+            <button type="button" className="button button--primary" disabled={!comparison || exportState.status === 'running'}
-+              onClick={() => finishWorkbenchReview(file => embedded.decide(true, file))}>应用建议</button>
++            {embedded.decide && <button type="button" className="button button--primary" disabled={!comparison || exportState.status === 'running'}
++              onClick={() => finishWorkbenchReview(file => embedded.decide?.(true, file))}>应用建议</button>}
 +            {embedded.paginate && (
 +              <button type="button" className="button" disabled={!comparison || exportState.status === 'running'}
 +                onClick={() => finishWorkbenchReview(embedded.paginate!)}>Word 分页预览</button>
 +            )}
-+            <button type="button" className="button" disabled={exportState.status === 'running'}
-+              onClick={() => embedded.decide(false)}>放弃建议</button>
++            {embedded.decide && <button type="button" className="button" disabled={exportState.status === 'running'}
++              onClick={() => embedded.decide?.(false)}>放弃建议</button>}
 +          </div>
 +        )}
          <button
@@ -720,7 +744,7 @@ index 981a519..432ccdf 100644
          onDismissStorage={() => setStorageNoticeDismissed(true)}
          resumeNotice={resumeNotice}
          onDismissResume={() => setResumeNotice(null)}
-@@ -709,57 +788,46 @@ export function App() {
+@@ -709,57 +803,46 @@ export function App() {
        {comparison && picking && <RangePickingBar onCancel={() => setPicking(false)} />}
  
        {comparison ? (
@@ -793,7 +817,7 @@ index 981a519..432ccdf 100644
                  resolved={side === 'resolved' ? resolved : undefined}
                  scrollQuietly={scrollController.scrollQuietly}
                  onPickParagraph={side === 'left' && picking ? pickParagraph : undefined}
-@@ -767,15 +835,15 @@ export function App() {
+@@ -767,15 +850,15 @@ export function App() {
                  onToggleComment={side === 'resolved' ? toggleBubble : undefined}
                  bubbles={
                    side === 'resolved' ? (
@@ -812,7 +836,7 @@ index 981a519..432ccdf 100644
                        onDecide={decide}
                        onDecideUntil={decideUntil}
                        comment={review.comments[cardItem.id]}
-@@ -788,19 +856,23 @@ export function App() {
+@@ -788,19 +871,23 @@ export function App() {
                />
              ))}
            </div>
@@ -840,7 +864,7 @@ index 981a519..432ccdf 100644
                formattingChoice={review.formattingChoice}
                onFormattingChoice={(choice) => dispatch({ type: 'setFormattingChoice', choice })}
                formattingShown={formattingShown}
-@@ -817,17 +889,17 @@ export function App() {
+@@ -817,17 +904,17 @@ export function App() {
                <button
                  type="button"
                  className="changes-rail__show"
@@ -861,7 +885,7 @@ index 981a519..432ccdf 100644
          <FileDropZones original={files.original} edited={files.edited} onFile={setFile} onSwap={swap} />
        )}
        {engineState.status === 'loading' && (
-@@ -909,9 +981,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -909,9 +996,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
    const [title, label, text] = ((): [string, string, string] => {
      switch (confirmation.type) {
        case 'revertChange':
@@ -873,7 +897,7 @@ index 981a519..432ccdf 100644
        case 'revertAll':
          return [`Revert your edits in ${paragraphs(confirmation.count)}?`, 'Revert all', undone];
        case 'swap':
-@@ -920,9 +992,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -920,9 +1007,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
          return ['Open another file?', 'Open', `Opening another file discards your edits in ${paragraphs(confirmation.count)}.`];
        case 'range':
          return [
@@ -889,7 +913,7 @@ index 981a519..432ccdf 100644
          ];
      }
    })();
-@@ -946,13 +1021,15 @@ function Notices(props: {
+@@ -946,13 +1036,15 @@ function Notices(props: {
      <div className="notices" aria-live="polite">
        {comparisonError && (
          <p className="notice notice--error" role="alert">
@@ -908,7 +932,7 @@ index 981a519..432ccdf 100644
          </p>
        )}
        {props.resumeNotice && (
-@@ -974,7 +1051,7 @@ function Notices(props: {
+@@ -974,7 +1066,7 @@ function Notices(props: {
  
  function DismissButton({ onClick }: { onClick: () => void }) {
    return (
@@ -918,7 +942,7 @@ index 981a519..432ccdf 100644
      </button>
    );
 diff --git a/src/index.css b/src/index.css
-index d80dcf9..675cf3b 100644
+index d80dcf9..4fa6cbb 100644
 --- a/src/index.css
 +++ b/src/index.css
 @@ -847,6 +847,42 @@ body {
@@ -975,7 +999,7 @@ index d80dcf9..675cf3b 100644
  .changes__hide {
    margin-left: auto;
    padding-inline: 0.5rem;
-@@ -1265,6 +1305,86 @@ body {
+@@ -1265,6 +1305,115 @@ body {
    line-height: 1.4;
  }
  
@@ -986,27 +1010,56 @@ index d80dcf9..675cf3b 100644
 +  --review-accepted-bg: var(--accept-bg);
 +}
 +
-+:root[data-theme='warm'] {
-+  --fg: #39352e;
-+  --muted: #625a4f;
-+  --bg: #f1eee6;
-+  --surface: #e9e4d9;
-+  --surface-hover: #e0d7c6;
-+  --raised: #f1eee6;
-+  --group-bg: #ded8cb;
-+  --border: #c9c1b2;
-+  --page-fg: #39352e;
-+  --page-bg: #f4f1e9;
-+  --accent: #714d37;
-+  --accent-bg: #e7dfd0;
-+  --accent-border: #b19d83;
-+  --primary-bg: #6d4d39;
-+  --primary-border: #6d4d39;
-+  --primary-hover: #5d4030;
++:root:has(.app--embedded) {
++  --fg: #30251e;
++  --muted: #655447;
++  --bg: #faf3e7;
++  --surface: #f1e5d2;
++  --surface-hover: #f0dfc6;
++  --raised: #fff8ec;
++  --group-bg: #e7d9c2;
++  --border: #d9c7ad;
++  --divider: #c6ac90;
++  --accent: #a3472f;
++  --accent-bg: #efd5c5;
++  --accent-border: #c38d77;
++  --primary-bg: #a3472f;
++  --primary-border: #a3472f;
++  --primary-hover: #873923;
++  --shadow: #30271b26;
++  --backdrop: #28231b52;
++  accent-color: var(--accent);
 +}
 +
 +:root[data-theme='warm'] .app--embedded {
 +  --review-pending-bg: #e8dbab;
++}
++
++:root[data-eiagent-night]:has(.app--embedded) {
++  --fg: #f5e9dd;
++  --muted: #d4bfb1;
++  --bg: #3e3531;
++  --surface: #453a35;
++  --surface-hover: #50413a;
++  --raised: #443832;
++  --group-bg: #504039;
++  --border: #705c51;
++  --divider: #968071;
++  --accent: #f0ac8e;
++  --accent-bg: #57443a;
++  --accent-border: #968071;
++  --primary-bg: #a3472f;
++  --primary-border: #a3472f;
++}
++
++[data-eiagent-night] .app--embedded .app-header { background: var(--surface); }
++
++[data-eiagent-night] .app--embedded :is(.change-card__removed, .change-card__added, .change-card__moved) {
++  color: #30251e;
++}
++
++[data-eiagent-night] .app--embedded :is(.change-card__kind--inserted, .change-card__delta-added) {
++  color: #a7caff;
 +}
 +
 +.app--embedded .app-header {
@@ -1015,7 +1068,7 @@ index d80dcf9..675cf3b 100644
 +}
 +
 +.app--embedded .app-header h1 {
-+  font-size: 0.9375rem;
++  font: 600 1.125rem/1.3 Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif;
 +}
 +
 +.app--embedded .app-header .toolbar {
@@ -1062,7 +1115,7 @@ index d80dcf9..675cf3b 100644
  .change-card__removed {
    background: var(--change-del-bg);
    text-decoration: line-through;
-@@ -1775,3 +1895,77 @@ kbd {
+@@ -1775,3 +1924,77 @@ kbd {
    font-size: 0.8125rem;
    resize: vertical;
  }
@@ -1141,10 +1194,10 @@ index d80dcf9..675cf3b 100644
 +  border-radius: 999px;
 +}
 diff --git a/src/main.tsx b/src/main.tsx
-index f7c32b7..8d42de3 100644
+index f7c32b7..1c79e1a 100644
 --- a/src/main.tsx
 +++ b/src/main.tsx
-@@ -3,8 +3,31 @@ import { createRoot } from 'react-dom/client';
+@@ -3,8 +3,37 @@ import { createRoot } from 'react-dom/client';
  import { App } from './App';
  import './index.css';
  
@@ -1161,17 +1214,23 @@ index f7c32b7..8d42de3 100644
 +if (import.meta.env.MODE === 'eiagent' && window.parent !== window) {
 +  function openReview(event: MessageEvent) {
 +    if (event.source !== window.parent || event.origin !== window.location.origin) return;
-+    const { type, before, after, canPaginate, canRevise, appearance } = event.data ?? {};
++    const { type, before, after, canPaginate, canRevise, canDecide, appearance, trackProgress, savedDecisions } = event.data ?? {};
 +    if (type !== 'eiagent-word-review' || !(before instanceof File) || !(after instanceof File)) return;
 +    window.removeEventListener('message', openReview);
 +    render({
 +      original: before,
 +      edited: after,
 +      appearance: appearance === 'warm' ? 'warm' : 'light',
++      savedDecisions,
++      progress: trackProgress === true
++        ? (outcome, decisions) => window.parent.postMessage({ type: 'eiagent-word-progress', outcome, decisions }, event.origin)
++        : undefined,
 +      revise: canRevise === true
 +        ? (text, instruction, original) => window.parent.postMessage({ type: 'eiagent-word-revise', text, instruction, original }, event.origin)
 +        : undefined,
-+      decide: (apply, file) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file }, event.origin),
++      decide: canDecide !== false
++        ? (apply, file) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file }, event.origin)
++        : undefined,
 +      paginate: canPaginate === true
 +        ? file => window.parent.postMessage({ type: 'eiagent-word-pagination', file }, event.origin)
 +        : undefined,

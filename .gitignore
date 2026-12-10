@@ -2,6 +2,8 @@
 /dist/
 /release/
 /.venv-ocr/
+/.office-runtime/
+/.package-runtime/
 /.codex/memory-brain/
 *.log
 .env

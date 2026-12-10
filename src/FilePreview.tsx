@@ -4,13 +4,15 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {SourcePreview} from './SourcePreview'
 import {PreviewZoom, type Zoom} from './PreviewZoom'
-import {WordPagination} from './WordPagination'
+import {OfficePagination} from './OfficePagination'
 import type {WorkspaceFile} from './workspaceFiles'
+import scrollbarStyles from './scrollbars.css?inline'
 
 const textLimit = 256 * 1024
 const docxFrame = `<!doctype html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style>
+${scrollbarStyles}
 html{overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
 .docx-wrapper{box-sizing:border-box;min-width:100%;width:max-content}
 /* Word page sizes rendered inline take precedence over the fallback width. */
@@ -20,10 +22,11 @@ html{overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
 </head><body style="margin:0;background:#e9ede8"></body></html>`
 
 type Content = {kind: 'text', text: string, truncated: boolean}
-  | {kind: 'binary', hex: string} | {kind: 'image' | 'audio' | 'video' | 'docx'}
+  | {kind: 'binary', hex: string} | {kind: 'image' | 'audio' | 'video' | 'docx' | 'pptx'}
 
 async function readPreview(file: File): Promise<Content> {
   if (/\.docx$/i.test(file.name)) return {kind: 'docx'}
+  if (/\.pptx$/i.test(file.name)) return {kind: 'pptx'}
   if (file.type.startsWith('image/')) return {kind: 'image'}
   if (file.type.startsWith('audio/')) return {kind: 'audio'}
   if (file.type.startsWith('video/')) return {kind: 'video'}
@@ -164,12 +167,14 @@ export function FilePreview({source, onOpen, initialZoom, onZoom, showReadError}
   if (loaded?.source !== source) return <div className="pdfLoading loadingStatus" role="status">正在加载文件…</div>
   if ('error' in loaded) return <div className="filePreviewStatus" role="alert">{showReadError && loaded.error || '无法读取此文件'}</div>
   const {file, url, content} = loaded
+  if (content.kind === 'pptx') return <OfficePagination file={file} presentation initialZoom={initialZoom}
+    onZoom={onZoom} download={<a aria-label="下载原文件" title="下载原文件" download={file.name} href={url}><Download/></a>}/>
   if (content.kind === 'docx' && wordPagination) return <>
     <div className="readerTools fileTools">
       <button onClick={() => setWordPagination(false)}>返回快速预览</button>
       <a aria-label="下载文件" download={file.name} href={url}><Download/></a>
     </div>
-    <WordPagination file={file}/>
+    <OfficePagination file={file}/>
   </>
   const percent = zoom === 'auto' ? fit : zoom
   const markdown = content.kind === 'text' && /\.(md|markdown)$/i.test(file.name)

@@ -92,7 +92,7 @@ try {
   await savedProviders.getByRole('button',{name:/导入的供应商/}).click()
   await expect(field(page, 'API 密钥')).toHaveValue('')
   await button(page, '关闭设置').click()
-  await page.getByRole('dialog', {name:'供应商设置'}).waitFor({state:'hidden',timeout:5000})
+  await page.getByRole('dialog', {name:'设置',exact:true}).waitFor({state:'hidden',timeout:5000})
   await button(page, '设置').click()
   await expect(savedProviders.getByRole('button', {name:/本机持久化测试/})).toHaveAttribute('aria-pressed','true')
   await expect(field(page, 'API 密钥')).toHaveValue(key)
@@ -109,7 +109,7 @@ try {
   await savedProviders.getByRole('button', {name:/本机持久化测试/}).click()
   await expect(field(page, 'API 密钥')).toHaveValue(key)
   await button(page, '保存并启用').click()
-  await page.getByRole('dialog', {name:'供应商设置'}).waitFor({state:'hidden',timeout:5000})
+  await page.getByRole('dialog', {name:'设置',exact:true}).waitFor({state:'hidden',timeout:5000})
   const savedProvider = await page.evaluate(async () => {
     const request = indexedDB.open('eiagent.conversations', 1)
     const db = await new Promise(resolve => {request.onsuccess = () => resolve(request.result)})
