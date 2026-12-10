@@ -2,6 +2,10 @@
 
 先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-006 的文档处理方案，以及现有界面和本地存储的验收条件。
 
+## GitHub 仓库使用说明（PKG-001、DOC-004）
+
+[仓库首页 README](../README.md)说明 Windows x64 安装包下载、首次联网安装 OCR、模型供应商配置及源码启动。已按 UTF-8 回读 README，核对 6 个仓库内链接与构建命令，并用 GitHub API 确认 `v0.1.1` 已正式发布且安装包可下载。后续版本沿用最新正式版的下载入口。
+
 ## 首次联网安装 OCR（DOC-004、PKG-001）
 
 [Windows 打包准备](../scripts/prepare-win-runtime.ps1)保留 Office 所需的嵌入式 Python 和 pip。[OCR 扩展](../desktop/ocr-extension.mjs)首次启动时后台下载识别依赖和模型，准备完成后才把扩展移到用户数据目录中的正式位置。[PDF 工具栏](../src/Reader.tsx)显示安装阶段和失败重试，完成后自动启用「转为 Word」。
