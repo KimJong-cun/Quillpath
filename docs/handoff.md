@@ -1,6 +1,24 @@
 # EIagent 开发交接
 
+## v0.1.4 Windows x64 打包
+
+执行 `npm.cmd run package:win` 成功，产物为 `release/EIagent-Setup-0.1.4-x64.exe`，167,416,037 字节，SHA-256 为 `315bb7efffa2550e0a98cc0b93455d2691581c80862a4afc203c2f1407140d94`。包含 IMG-003 与 UI-005 的更新。本次未执行干净系统安装测试，安装程序无代码签名。
+
+## 回复中的思考文字（UI-005）
+
+供应商返回字符串形式的 `reasoning_content` 或 `reasoning` 时，对话在正文上方显示「思考」折叠区。流式响应逐段更新，普通 JSON 响应收到整包后显示。生成时默认展开，结束后可从历史回复重开。相关实现位于 src/replyStream.ts、src/Providers.tsx、src/main.tsx、src/desktopStorage.ts 和 src/style.css。
+
+`node tests/stream.mjs`、`tsc --noEmit` 和 `npm.cmd run check:deps` 已通过。`node tests/providers.mjs` 中的思考文字展开断言已通过，整个脚本随后在第 164 行重新加载页面时超时。后续接入真实供应商时核对其返回字段及流式支持。
+
 先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-007 的文档处理方案，以及现有界面和本地存储的验收条件。
+
+## 图片扩展设置与本机导入（IMG-003）
+
+Skills 预览新增「用于图片扩展」。src/ProviderSkills.tsx 与 src/Providers.tsx 将所选 Skill 交给图片扩展，主进程复用凭据过滤后填入草稿，点击「保存图片扩展」后生效。构建、依赖检查和 `node tests/image-tools.mjs` 通过，覆盖跳转、说明填入和凭据过滤。
+
+图片扩展移入设置侧栏。src/ImageExtension.tsx 将本机导入、连接与工具、可展开的 Skill 与参数分组，启用与保存置于底部。desktop/local-image-config.mjs 复用 desktop/codex-import.mjs 的 Skill 扫描并读取 Codex、Claude Code 的用户和工作区配置。desktop/image-extension.mjs 在用户选择并读取工具时才连接，stdio 环境变量由系统加密保存。
+
+已运行 `npm.cmd run build`、`npm.cmd run check:deps`、`node tests/codex-import.mjs` 和 `node tests/image-tools.mjs`。图片回归覆盖 Codex 与 Claude Code 导入、凭据过滤、stdio 环境变量、模拟出图及重启预览。已在本机扫描确认 `muzeai-image` 和 `micu-image` 可发现。真实服务出图待验证，只有命令行入口的 Skill 需要额外 MCP 适配器。
 
 ## 工作空间用途与交付路径（WS-001、WS-002）
 

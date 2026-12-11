@@ -5,16 +5,19 @@ export type ProviderSkill = {name:string,text:string}
 type CatalogSkill = {id:number,name:string}
 type SkillBridge = Pick<NonNullable<Window['eiagentDesktop']>['codex'],'skills'|'skill'>
 
-export function ProviderSkills({bridge,provider,enabled,onChange}:{
+export function ProviderSkills({bridge,provider,enabled,onChange,onUseForImages}:{
   bridge:SkillBridge
   provider:string
   enabled:ProviderSkill[]
   onChange:(skills:ProviderSkill[])=>void
+  onUseForImages?:(skill:ProviderSkill)=>Promise<void>
 }){
   const [catalog,setCatalog]=useState<CatalogSkill[]>([])
   const [query,setQuery]=useState('')
   const [scanning,setScanning]=useState(true)
   const [scanError,setScanError]=useState('')
+  const [imageError,setImageError]=useState('')
+  const [applyingImage,setApplyingImage]=useState(false)
   const [preview,setPreview]=useState<{name:string,text?:string,error?:string}>()
   const previewRequest=useRef(0)
   async function scan(){
@@ -37,6 +40,7 @@ export function ProviderSkills({bridge,provider,enabled,onChange}:{
   const visiblePreview=preview?.name.toLowerCase().includes(query.trim().toLowerCase())
 
   async function open(name:string){
+    setImageError('')
     const request=++previewRequest.current
     const text=saved.get(name)
     setPreview({name,text})
@@ -51,6 +55,14 @@ export function ProviderSkills({bridge,provider,enabled,onChange}:{
     }catch{
       if(request===previewRequest.current)setPreview({name,error:'无法读取 SKILL.md。请重新扫描后再试。'})
     }
+  }
+
+  async function useForImages(skill:ProviderSkill){
+    setApplyingImage(true)
+    setImageError('')
+    try{await onUseForImages?.(skill)}
+    catch(error){setImageError(error instanceof Error?error.message:'无法将此 Skill 用于图片扩展。')}
+    finally{setApplyingImage(false)}
   }
 
   return <section className="providerSkills" aria-labelledby="provider-skills-title">
@@ -85,6 +97,9 @@ export function ProviderSkills({bridge,provider,enabled,onChange}:{
               }}/><span>启用</span>
             </label>
           </header>
+          {onUseForImages&&preview.text&&<button type="button" disabled={applyingImage}
+            onClick={()=>void useForImages({name:preview.name,text:preview.text!})}>用于图片扩展</button>}
+          {imageError&&<p role="alert">{imageError}</p>}
           {preview.error?<p role="alert">{preview.error}</p>
             :preview.text?<pre tabIndex={0} aria-label="SKILL.md 预览">{preview.text}</pre>
             :<p role="status">正在读取 SKILL.md…</p>}

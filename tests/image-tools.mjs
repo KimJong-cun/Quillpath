@@ -37,10 +37,19 @@ const root = await mkdtemp(join(temp, 'eiagent-image-test-'))
 const workspace = join(root, '测试项目')
 const skill = join(root, 'SKILL.md')
 const stdio = join(root, 'image-server.mjs')
-const launch = () => _electron.launch({args:['desktop/main.mjs', '--user-data-dir='+join(root, 'app')], timeout:20_000})
+const codexHome = join(root, 'codex')
+const claudeHome = join(root, 'claude')
+const launch = () => _electron.launch({args:['desktop/main.mjs', '--user-data-dir='+join(root, 'app')], timeout:20_000,
+  env:{...process.env,CODEX_HOME:codexHome,CLAUDE_CONFIG_DIR:claudeHome}})
 let app
 try {
   await mkdir(workspace)
+  await mkdir(join(codexHome,'skills','test-drawing'),{recursive:true})
+  await mkdir(join(claudeHome,'skills','claude-drawing'),{recursive:true})
+  await writeFile(join(codexHome,'skills','test-drawing','SKILL.md'),'# Codex 图片说明\nAPI_KEY: sk-fake-secret')
+  await writeFile(join(claudeHome,'skills','claude-drawing','SKILL.md'),'# Claude 图片说明')
+  await writeFile(join(codexHome,'config.toml'),'[mcp_servers.local_image]\ncommand = '+JSON.stringify(process.execPath)+'\nargs = '+JSON.stringify([stdio])+
+    '\n[mcp_servers.local_image.env]\nEIAGENT_IMAGE_TEST_STYLE = "diagram"')
   await writeFile(skill, '# 图片说明\n图中使用清晰的中文标签。', 'utf8')
   await writeFile(stdio, `
     import {createInterface} from 'node:readline'
@@ -54,7 +63,7 @@ try {
       if(method==='tools/list') result={tools:[{name:'local_image',inputSchema:{type:'object'}}]}
       if(method==='tools/call'){
         const {description, output, style}=params.arguments
-        if(description!=='画一张流程示意图'||style!=='diagram')throw Error('unmapped image parameters')
+        if(description!=='画一张流程示意图'||style!==process.env.EIAGENT_IMAGE_TEST_STYLE)throw Error('unmapped image parameters')
         const path=join(output,'output.png')
         await writeFile(path,Buffer.from('${png}','base64'))
         result={content:[{type:'text',text:path}]}
@@ -63,8 +72,11 @@ try {
     }
   `, 'utf8')
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject))
+  const mcpUrl='http://127.0.0.1:'+server.address().port+'/mcp'
+  await writeFile(join(workspace,'.mcp.json'),JSON.stringify({mcpServers:{project_image:{type:'http',url:mcpUrl}}}))
   app = await launch()
   let page = await app.firstWindow()
+  page.setDefaultTimeout(15_000)
   async function select(path) {
     await app.evaluate(({dialog}, file) => {
       dialog.showOpenDialog = async () => ({canceled:false, filePaths:[file]})
@@ -73,12 +85,29 @@ try {
   await select(workspace)
   await page.getByRole('button', {name:'选择工作空间'}).click()
   await expect(page.getByRole('button', {name:'测试项目', exact:true})).toBeVisible()
-  await page.getByRole('button', {name:'图片扩展', exact:true}).click()
-  const panel = page.getByRole('dialog', {name:'图片扩展'})
+  async function openImages() {
+    await page.getByRole('button', {name:'设置', exact:true}).click()
+    await page.getByRole('button', {name:'图片扩展', exact:true}).click()
+  }
+  await page.getByRole('button',{name:'设置',exact:true}).click()
+  await page.getByRole('button',{name:'Skills',exact:true}).click()
+  await page.getByRole('button',{name:/^test-drawing/}).click()
+  await page.getByRole('button',{name:'用于图片扩展'}).click()
+  const panel = page.getByRole('region', {name:'图片扩展'})
+  await expect(panel.getByLabel('Skill 内容')).toBeVisible()
+  await expect(panel.getByLabel('Skill 内容')).toHaveValue(/Codex 图片说明/)
+  assert.ok(!(await panel.getByLabel('Skill 内容').inputValue()).includes('sk-fake-secret'))
+  await panel.getByRole('button',{name:'读取本机配置'}).click()
+  await panel.getByLabel('本机 Skill').selectOption({label:'Codex · test-drawing'})
+  await expect(panel.getByLabel('Skill 内容')).toHaveValue(/Codex 图片说明/)
+  assert.ok(!(await panel.getByLabel('Skill 内容').inputValue()).includes('sk-fake-secret'))
+  await panel.getByLabel('本机 Skill').selectOption({label:'Claude Code · claude-drawing'})
+  await expect(panel.getByLabel('Skill 内容')).toHaveValue(/Claude 图片说明/)
+  await panel.getByLabel('本机 MCP').selectOption({label:'Claude Code（工作区） · project_image'})
+  await expect(panel.getByLabel('MCP 地址')).toHaveValue(mcpUrl)
   await select(skill)
   await panel.getByRole('button', {name:'导入 SKILL.md'}).click()
   await expect(panel.getByLabel('Skill 内容')).toHaveValue(/清晰的中文标签/)
-  await panel.getByLabel('MCP 地址').fill('http://127.0.0.1:'+server.address().port+'/mcp')
   await panel.getByRole('button', {name:'读取 MCP 工具'}).click()
   const imageTool = panel.getByRole('combobox', {name:/^图片工具/})
   await imageTool.selectOption('image_generate')
@@ -129,12 +158,13 @@ try {
   await expect(page.getByRole('img', {name:'实验配图.png'})).toBeVisible()
   await expect(page.getByRole('img', {name:'实验配图.png'})).toHaveJSProperty('naturalWidth',1)
 
-  await page.getByRole('button', {name:'图片扩展', exact:true}).click()
-  await panel.getByRole('combobox', {name:/^MCP 连接方式/}).selectOption('stdio')
-  await panel.getByLabel('MCP 程序绝对路径').fill(process.execPath)
-  await panel.getByLabel('程序参数（JSON 数组）').fill(JSON.stringify([stdio]))
+  await openImages()
+  await panel.getByRole('button',{name:'读取本机配置'}).click()
+  await panel.getByLabel('本机 MCP').selectOption({label:'Codex · local_image'})
+  await expect(panel.getByLabel('MCP 程序绝对路径')).toHaveValue(process.execPath)
   await panel.getByRole('button', {name:'读取 MCP 工具'}).click()
   await imageTool.selectOption('local_image')
+  await panel.locator('summary').filter({hasText:'Skill 与参数'}).click()
   await panel.getByLabel('提示词参数名').fill('description')
   await panel.getByLabel('本地输出目录参数名').fill('output')
   await panel.getByLabel('固定参数（JSON 对象）').fill('{"style":"diagram"}')
@@ -142,6 +172,7 @@ try {
   await panel.getByRole('button', {name:'保存图片扩展'}).click()
   await expect(panel).toBeHidden()
   await page.getByLabel('权限模式').selectOption('全部同意')
+  assert.ok(!(await readFile(join(root,'app','image-extension.json'),'utf8')).includes('EIAGENT_IMAGE_TEST_STYLE'))
   await message.fill('再生成一张同名图')
   await send.click()
   const second = page.getByRole('button', {name:/^查看图片 实验配图-[0-9a-f]{8}\.png$/})
@@ -152,10 +183,11 @@ try {
   await app.close()
   app=await launch()
   page=await app.firstWindow()
+  page.setDefaultTimeout(15_000)
   await page.getByRole('button', {name:'查看图片 '+secondName, exact:true}).click()
   await expect(page.getByRole('img',{name:secondName})).toHaveJSProperty('naturalWidth',1)
-  await page.getByRole('button', {name:'图片扩展', exact:true}).click()
-  const reopened=page.getByRole('dialog', {name:'图片扩展'})
+  await openImages()
+  const reopened=page.getByRole('region', {name:'图片扩展'})
   await expect(reopened.getByRole('combobox', {name:/^图片工具/})).toHaveValue('local_image')
   await expect(reopened.getByLabel('启用图片工具')).toBeChecked()
   console.log('Image extension Skill, HTTP and stdio MCP, permissions, storage and preview passed')

@@ -6,6 +6,8 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import {ensureWorkspaceDirectory, validWorkspaceName} from './workspace-paths.mjs'
+import {localText} from './codex-import.mjs'
+import {localImageConfig, redactImageSkill} from './local-image-config.mjs'
 
 const imageLimit = 20 * 1024 * 1024
 const skillLimit = 16 * 1024
@@ -44,7 +46,9 @@ async function withClient(config, token, signal, run) {
   const endpoint = connection(config.server)
   const client = new Client({name:'EIagent image tools', version:'1.0.0'})
   const transport = endpoint.transport === 'stdio'
-    ? new StdioClientTransport({...endpoint, stderr:'ignore'})
+    ? new StdioClientTransport({...endpoint, env:config.localEnv
+      ? JSON.parse(safeStorage.decryptString(Buffer.from(config.localEnv,'base64')))
+      : undefined, stderr:'ignore'})
     : new StreamableHTTPClientTransport(new URL(endpoint.url), {
       requestInit:{redirect:'error', headers:token ? {Authorization:'Bearer ' + token} : undefined},
     })
@@ -136,15 +140,49 @@ export function registerImageExtension(window, checkSender, workspaceRoot) {
   }).then(config=>({...config, revision:randomUUID()}))
   let record
   let saving = false
+  let catalog = {skills:[],servers:[]}
   const current = async () => record ?? (record = await loaded)
   const publicRecord = config => {
-    const {token, ...publicConfig} = config
+    const {token, localEnv, ...publicConfig} = config
     return {...publicConfig, hasToken:Boolean(token)}
   }
   function tokenFor(input, config, server) {
     const sameEndpoint = server?.transport === 'http' && server.url === config.server?.url
     return bounded(input ?? '', 4096, 'MCP 令牌') || (sameEndpoint ? readToken(config) : '')
   }
+  async function localEnvFor(server, id) {
+    if (server.transport !== 'stdio') return
+    const existing = await current()
+    const matches = candidate=>JSON.stringify(candidate)===JSON.stringify(server)
+    if (id === undefined) return matches(existing.server)?existing.localEnv:undefined
+    const selected = catalog.servers[id]
+    if (!selected || !matches(selected.server)) throw Error('本机 MCP 配置已变更，请重新选择。')
+    const env = Object.fromEntries(Object.entries(selected.env ?? {}).filter(
+      ([key,value])=>/^[A-Za-z_]\w*$/.test(key)&&typeof value==='string'&&!value.includes('\0')))
+    if (!Object.keys(env).length) return
+    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+      throw Error('系统加密不可用，无法导入 MCP 环境变量')
+    }
+    return safeStorage.encryptString(JSON.stringify(env)).toString('base64')
+  }
+  ipcMain.handle('image-extension:local-config', async (event, workspace)=>{
+    checkSender(event)
+    catalog = await localImageConfig(workspace ? await workspaceRoot(workspace) : undefined, skillLimit)
+    return {
+      skills:catalog.skills.map(({name,source},id)=>({name,source,id})),
+      servers:catalog.servers.map(({name,source,server},id)=>({name,source,server,id})),
+      warnings:catalog.warnings,
+    }
+  })
+  ipcMain.handle('image-extension:local-skill', async (event,id)=>{
+    checkSender(event)
+    if (!Number.isSafeInteger(id)||!catalog.skills[id]) throw Error('请重新读取本机 Skill。')
+    return redactImageSkill(await localText(catalog.skills[id].file,skillLimit))
+  })
+  ipcMain.handle('image-extension:prepare-skill', (event,text)=>{
+    checkSender(event)
+    return bounded(redactImageSkill(bounded(text,64*1024,'Skill')),skillLimit,'图片 Skill')
+  })
   ipcMain.handle('image-extension:load', async event=>{
     checkSender(event)
     return publicRecord(await current())
@@ -162,24 +200,24 @@ export function registerImageExtension(window, checkSender, workspaceRoot) {
       const bytes = Buffer.alloc(skillLimit + 1)
       const {bytesRead} = await handle.read(bytes, 0, bytes.length, 0)
       if (bytesRead > skillLimit || stat.size > skillLimit) throw Error('SKILL.md 不能超过 16 KiB')
-      return new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(0,bytesRead))
+      return redactImageSkill(new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(0,bytesRead)))
     } finally {
       await handle.close()
     }
   })
-  ipcMain.handle('image-extension:list-tools', async (event, input, token)=>{
+  ipcMain.handle('image-extension:list-tools', async (event, input, token, localId)=>{
     checkSender(event)
     const server = connection(input)
     const auth = tokenFor(token, await current(), server)
     const signal = AbortSignal.timeout(30_000)
-    return withClient({server}, auth, signal, client=>listTools(client, signal))
+    return withClient({server,localEnv:await localEnvFor(server,localId)}, auth, signal, client=>listTools(client, signal))
   })
   ipcMain.handle('image-extension:save', async (event, input, token)=>{
     checkSender(event)
     if (saving) throw Error('图片扩展正在保存')
     saving = true
     try {
-      const skill = bounded(input.skill, skillLimit, 'Skill')
+      const skill = redactImageSkill(bounded(input.skill, skillLimit, 'Skill'))
       const enabled = input.enabled === true
       const next = {enabled, skill, revision:randomUUID()}
       if (input.server) {
@@ -195,6 +233,7 @@ export function registerImageExtension(window, checkSender, workspaceRoot) {
         try { extra = JSON.parse(bounded(input.extra || '{}', 8192, '额外参数')) } catch { throw Error('额外参数须为 JSON 对象') }
         if (!extra || typeof extra !== 'object' || Array.isArray(extra)) throw Error('额外参数须为 JSON 对象')
         Object.assign(next,{server,tool,promptField,outputField,extra:JSON.stringify(extra)})
+        next.localEnv = await localEnvFor(server,input.localId)
         if (server.transport === 'http') {
           const auth = tokenFor(token, await current(), server)
           if (auth) {

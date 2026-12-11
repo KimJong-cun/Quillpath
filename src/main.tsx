@@ -23,7 +23,6 @@ import {openConversationStorage,type Conversations,type ConversationStorage,type
 import {defaultVisibility,useWorkspaceLayout} from './workspaceLayout'
 import {TaskDialog} from './TaskDialog'
 import {DocumentIteration} from './DocumentIteration'
-import {ImageExtension} from './ImageExtension'
 import {ChatImages, clipboardImages, maxChatImages} from './ChatImages'
 import {generateImages,type ImageConfig} from './imageTools'
 import {isOfficeTool,isOfficeWrite,type OfficeProposal} from './officeTools'
@@ -226,7 +225,6 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const [workspaceReady,setWorkspaceReady]=useState(!window.eiagentDesktop)
   const imageBridge=window.eiagentDesktop?.images
   const imageConfig=useRef<ImageConfig>(undefined)
-  const [imageSettings,setImageSettings]=useState<ImageConfig>()
   const [imageError,setImageError]=useState('')
   const imageRuns=useRef(new Set<AbortController>())
   useEffect(()=>{
@@ -236,14 +234,6 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     }).catch(()=>{})
     return ()=>{mounted=false}
   },[imageBridge])
-  async function openImageSettings() {
-    setImageError('')
-    try {
-      if(imageBridge)setImageSettings(imageConfig.current=await imageBridge.load())
-    } catch {
-      setImageError('无法打开图片扩展设置。')
-    }
-  }
   const [rights,setRights]=useState<Access>(()=>policy("询问我"))
   const currentRights=useRef(rights)
   const applyRights=useCallback((next:Access)=>{
@@ -666,6 +656,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       replyWorkspace:startingDirectory?workspaceIdentity(startingDirectory):undefined,
       executions:[...(interrupted?executions.slice(0,-1):executions),attempt],
       wordApprovalId:checkpointId,
+      reasoning:recovery?messages[position]?.reasoning:undefined,
       images:messages[position]?.images,documentComparisons:messages[position]?.documentComparisons,
       workspaceOutputs:messages[position]?.workspaceOutputs,
       reviewedDocument:messages[position]?.reviewedDocument,reviewedDocuments:messages[position]?.reviewedDocuments,
@@ -993,8 +984,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         return JSON.stringify([file?.name, latest?.source, work?.proposal?.id,
           file?await fileRevision(file):null])
       }
-      const reply=await requestReply(runProvider,history,controller.signal,(stage,text)=>{
-        change(message=>changeExecution({...message,text:text??message.text},current=>({...current,stage})))
+      const reply=await requestReply(runProvider,history,controller.signal,(stage,text,reasoning)=>{
+        change(message=>changeExecution({...message,text:text??message.text,
+          reasoning:reasoning?(message.reasoning??'')+reasoning:message.reasoning},current=>({...current,stage})))
       },access,async (name,args,current,signal)=>{
         const allowed=await ask(id,name,args,current,signal)
         if(name==='write_file'&&typeof args.path==='string'&&!signal.aborted){
@@ -1374,6 +1366,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       <h1>{task.name}</h1>
       {task.messages.map((message,position)=>!message.removedSample&&<div key={task.id+':'+position} className={message.user?'user':'reply'}>
         <ReplyActivity message={message}/>
+        {message.reasoning&&<details className="replyActivity" open={message.working}>
+          <summary>思考</summary>
+          <div className="replyReasoning">{message.reasoning}</div>
+        </details>}
         {message.user?(message.text&&<p>{message.text}</p>):<ReplyMarkdown text={message.text} onOpen={openWeb}
           onOpenFile={openWorkspaceReference} onOpenFolder={openWorkspaceFolder} files={replyFiles} position={position}
           directory={message.working?undefined:workspace?.directory} replyWorkspace={message.replyWorkspace}
@@ -1558,7 +1554,6 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     <header className="bar">
       <Mark/><b>EIagent</b>
       <button onClick={()=>setIterationOpen(true)}><FileText/>文档迭代</button>
-      {imageBridge&&<button onClick={()=>void openImageSettings()}>图片扩展</button>}
       <button className="iconTool" aria-label="设置" title="设置" onClick={()=>setSettings(true)}><Settings/></button>
       <button className="iconTool" aria-label="布局" title="布局" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Columns3/></button>
       {menu&&<div className="menu">
@@ -1567,13 +1562,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       </div>}
     </header>
     {imageError&&<p className="storageError" role="alert">{imageError}</p>}
-    {imageBridge&&imageSettings&&<ImageExtension bridge={imageBridge} config={imageSettings} close={()=>setImageSettings(undefined)} save={config=>{
-      imageConfig.current=config
-      setImageSettings(undefined)
-    }}/>}
     {storageError&&<p className="storageError" role="alert">{storageError}</p>}
     {providerSaveError&&<p className="storageError" role="alert">{providerSaveError}</p>}
-    {settings&&<Providers config={config} preferences={{theme,setTheme,searchMode,setSearchMode,browserAvailable:Boolean(browserBridge)}} save={async next=>{
+    {settings&&<Providers config={config} preferences={{theme,setTheme,searchMode,setSearchMode,browserAvailable:Boolean(browserBridge)}}
+      images={imageBridge&&{bridge:imageBridge,workspace:workspace?.directory.desktopId,save:next=>{imageConfig.current=next;setSettings(false)}}}
+      save={async next=>{
       await saveProviderConfig(next)
       setConfig(next)
       setProviderSaveError('')

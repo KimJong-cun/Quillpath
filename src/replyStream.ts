@@ -1,4 +1,9 @@
-export type Progress=(stage:string,text?:string)=>void
+export type Progress=(stage:string,text?:string,reasoning?:string)=>void
+
+export function reasoningText(value:{reasoning_content?:unknown,reasoning?:unknown}|undefined) {
+  return [value?.reasoning_content,value?.reasoning].find(
+    (candidate):candidate is string=>typeof candidate==='string'&&candidate.length>0)
+}
 
 export async function readReplyStream(response:Response,progress:Progress){
   if(!response.body)throw Error('供应商返回空响应')
@@ -12,7 +17,7 @@ export async function readReplyStream(response:Response,progress:Progress){
     if(packet.error)throw Error(packet.error.message||'生成失败')
     const choice=packet.choices?.[0],delta=choice?.delta
     if(choice?.finish_reason)finished=true
-    if(delta?.reasoning_content||delta?.reasoning)progress('正在思考')
+    if(delta?.reasoning_content||delta?.reasoning)progress('正在思考',undefined,reasoningText(delta))
     if(typeof delta?.content==='string'&&delta.content){
       text+=delta.content
       const fences=text.match(/^ {0,3}(?:`{3,}|~{3,})/gm)

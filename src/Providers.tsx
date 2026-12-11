@@ -1,9 +1,11 @@
 ﻿import {useEffect,useRef,useState} from 'react'
-import {Box,Plus,Server,SlidersHorizontal,X} from 'lucide-react'
+import {Box,Image,Plus,Server,SlidersHorizontal,X} from 'lucide-react'
 import type {ReactNode} from 'react'
 import {ProviderSkills,type ProviderSkill} from './ProviderSkills'
+import {ImageExtensionSettings} from './ImageExtension'
+import type {DesktopImageBridge,ImageConfig} from './imageTools'
 import {toolFailureReason,type ToolExecution} from './execution'
-import {readReplyStream,type Progress} from './replyStream'
+import {readReplyStream,reasoningText,type Progress} from './replyStream'
 import {definitions,executeTool,isDocumentTool,isWriteTool,labels,requiresToolApproval,searchQuery,workspaceInstructions,type Access,type SearchMode,type ToolName} from './toolAccess'
 import {isBrowserTool} from './browserTools'
 import {estimateMessageTokens,estimateTextTokens,summaryMessage,type ContextMessage} from './conversationContext'
@@ -225,9 +227,12 @@ export async function requestReply(profile:Profile,messages:ContextMessage[],sig
       },AbortSignal.any([signal,AbortSignal.timeout(90000)]))
       if(!res.ok)throw new Error('供应商返回 HTTP '+res.status+'，请检查地址、密钥和模型。')
       const {choices,usage}=res.headers.get('content-type')?.includes('text/event-stream')
-        ? {choices:[{message:{content:await readReplyStream(res,tools.length?stage=>progress(stage):progress)}}]}
+        ? {choices:[{message:{content:await readReplyStream(res,
+          tools.length?(stage,_text,reasoning)=>progress(stage,undefined,reasoning):progress)}}]}
         : await res.json()
       const message=choices?.[0]?.message
+      const reasoning=reasoningText(message)
+      if(reasoning)progress('正在思考',undefined,reasoning)
       if(Number.isSafeInteger(usage?.total_tokens)&&usage.total_tokens>=0)context?.onUsage(usage.total_tokens)
       if(!message?.tool_calls?.length){
         const text=message?.content
@@ -314,15 +319,17 @@ type Preferences={
   theme:'warm'|'night',setTheme:(value:'warm'|'night')=>void,
   searchMode:SearchMode,setSearchMode:(value:SearchMode)=>void,browserAvailable:boolean,
 }
-export function Providers({config,save,close,preferences}:{
+export function Providers({config,save,close,preferences,images}:{
   config:Config,save:(c:Config)=>Promise<void>,close:()=>void,preferences:Preferences,
+  images?:{bridge:DesktopImageBridge,workspace?:string,save:(config:ImageConfig)=>void},
 }){
   const dialog=useRef<HTMLDialogElement>(null)
   const backupInput=useRef<HTMLInputElement>(null)
   const [p,setP]=useState(config.profiles.find(x=>x.id===config.active)||blank())
   const [key,setKey]=useState(''),[error,setError]=useState('')
   const [importedKey,setImportedKey]=useState<string>()
-  const [page,setPage]=useState<'general'|'provider'|'skills'>('provider')
+  const [page,setPage]=useState<'general'|'provider'|'skills'|'images'>('provider')
+  const [imageSkill,setImageSkill]=useState<ProviderSkill>()
   const codex=window.eiagentDesktop?.codex
   const [loadingKey,setLoadingKey]=useState(Boolean(p.id)),[saving,setSaving]=useState(false)
   const [loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[saveNotice,setSaveNotice]=useState('')
@@ -456,7 +463,8 @@ export function Providers({config,save,close,preferences}:{
     if(input.value&&!isContextWindow(value))return
     setP({...p,options:{...p.options,[modelId]:{...modelOptions,contextWindow:input.value?value:undefined}}})
   }
-  return <dialog className="providers providerSettings" ref={dialog} onCancel={e=>{if(saving)e.preventDefault();else close()}} aria-label="设置"><form noValidate={page!=='provider'} onSubmit={e=>{e.preventDefault();if(page!=='general'&&!loading&&!loadingKey&&!saving)void submit()}}>
+  const providerPage=page==='provider'||page==='skills'
+  return <dialog className="providers providerSettings" ref={dialog} onCancel={e=>{if(saving)e.preventDefault();else close()}} aria-label="设置"><form noValidate={page!=='provider'} onSubmit={e=>{e.preventDefault();if(providerPage&&!loading&&!loadingKey&&!saving)void submit()}}>
     <div className="settingsHead"><h2>设置</h2><button type="button" onClick={close} disabled={saving} aria-label="关闭设置"><X/></button></div>
     <fieldset disabled={loading||loadingKey||saving}><div className="providerGrid">
       <div className="settingsSidebar">
@@ -464,8 +472,9 @@ export function Providers({config,save,close,preferences}:{
           <button type="button" aria-current={page==='general'?'page':undefined} onClick={()=>setPage('general')}><SlidersHorizontal/>通用</button>
           <button type="button" aria-current={page==='provider'?'page':undefined} onClick={()=>setPage('provider')}><Server/>模型供应商</button>
           {codex&&<button type="button" aria-current={page==='skills'?'page':undefined} onClick={()=>setPage('skills')}><Box/>Skills</button>}
+          {images&&<button type="button" aria-current={page==='images'?'page':undefined} onClick={()=>setPage('images')}><Image/>图片扩展</button>}
         </nav>
-        {page!=='general'&&<nav className="providerProfiles" aria-label="已保存的供应商">
+        {providerPage&&<nav className="providerProfiles" aria-label="已保存的供应商">
           <button type="button" onClick={()=>{choose('');setPage('provider')}}><Plus/>添加供应商</button>
           {config.profiles.map(x=><button type="button" key={x.id} aria-pressed={p.id===x.id} onClick={()=>{if(p.id!==x.id)choose(x.id)}}>
             <strong>{x.name}</strong>
@@ -528,11 +537,17 @@ export function Providers({config,save,close,preferences}:{
         <label>系统提示词<textarea rows={3} value={p.prompt||''} placeholder="设置使用此配置时的回答语言、风格或任务要求" onChange={e=>setP({...p,prompt:e.target.value})}/></label>
         <small>使用 OpenAI 兼容的 Chat Completions 接口。{window.eiagentDesktop?'API 密钥由系统加密保存在本机。':'密钥仅保存在当前标签页会话中。'}</small>
       </section>
-      {codex&&page==='skills'&&<ProviderSkills bridge={codex} key={p.id} provider={p.name} enabled={p.skills??[]} onChange={skills=>{setP(profile=>({...profile,skills}));setSaveNotice('')}}/>}
+      {codex&&page==='skills'&&<ProviderSkills bridge={codex} key={p.id} provider={p.name} enabled={p.skills??[]}
+        onChange={skills=>{setP(profile=>({...profile,skills}));setSaveNotice('')}}
+        onUseForImages={images&& (async ({name,text})=>{
+          setImageSkill({name,text:await images.bridge.prepareSkill(text)})
+          setPage('images')
+        })}/>}
+      {images&&page==='images'&&<ImageExtensionSettings {...images} selectedSkill={imageSkill}/>}
     </div>
-    {page!=='general'&&error&&<p role="alert">{error}</p>}
-    {page!=='general'&&saveNotice&&<div className="providerSaved" role="status">{saveNotice}</div>}
-    {page!=='general'&&<footer>
+    {providerPage&&error&&<p role="alert">{error}</p>}
+    {providerPage&&saveNotice&&<div className="providerSaved" role="status">{saveNotice}</div>}
+    {providerPage&&<footer>
       {window.eiagentDesktop&&<>
         <input ref={backupInput} type="file" accept=".json,application/json" hidden onChange={event=>{
           const file=event.currentTarget.files?.[0]

@@ -6,7 +6,7 @@ import {parse} from 'smol-toml'
 const configLimit = 1024 * 1024
 const skillLimit = 64 * 1024
 
-async function localText(file, limit) {
+export async function localText(file, limit) {
   const stat = await lstat(file)
   if (!stat.isFile() || stat.size > limit) throw Error('本机配置或 Skill 文件不可读取，或超过大小限制。')
   const contents = await readFile(file)
@@ -70,6 +70,38 @@ export async function discoverCodexProvider(codexHome, env = process.env) {
   }
 }
 
+export async function codexSkillRoots(userHome, codexHome) {
+  const roots = [join(userHome, '.agents', 'skills'), join(codexHome,'skills'), join(codexHome,'skills','.system')]
+  for (const market of await directories(join(codexHome,'plugins','cache'))) {
+    for (const plugin of await directories(market)) {
+      for (const version of (await directories(plugin)).reverse()) roots.push(join(version,'skills'))
+    }
+  }
+  return roots
+}
+
+export async function discoverSkills(roots, limit = skillLimit) {
+  const names = new Set()
+  const found = []
+  for (const root of roots) {
+    for (const folder of await directories(root)) {
+      const file = join(folder, 'SKILL.md')
+      try {
+        const stat = await lstat(file)
+        if (!stat.isFile() || stat.size > limit) continue
+      } catch (error) {
+        if (error.code === 'ENOENT') continue
+        throw error
+      }
+      const name = folder.slice(root.length + 1)
+      if (names.has(name)) continue
+      names.add(name)
+      found.push({name,file})
+    }
+  }
+  return found.sort((left,right)=>left.name.localeCompare(right.name))
+}
+
 export function registerCodexImport(ipc, checkSender, sealKey) {
   const userHome = homedir()
   const codexHome = resolve(process.env.CODEX_HOME || join(userHome, '.codex'))
@@ -81,31 +113,7 @@ export function registerCodexImport(ipc, checkSender, sealKey) {
   })
   ipc.handle('codex:skills', async event => {
     checkSender(event)
-    const roots = [join(userHome, '.agents', 'skills'), join(codexHome,'skills'), join(codexHome,'skills','.system')]
-    for (const market of await directories(join(codexHome,'plugins','cache'))) {
-      for (const plugin of await directories(market)) {
-        for (const version of (await directories(plugin)).reverse()) roots.push(join(version,'skills'))
-      }
-    }
-    const names = new Set()
-    const found = []
-    for (const root of roots) {
-      for (const folder of await directories(root)) {
-        const file = join(folder, 'SKILL.md')
-        try {
-          const stat = await lstat(file)
-          if (!stat.isFile() || stat.size > skillLimit) continue
-        } catch (error) {
-          if (error.code === 'ENOENT') continue
-          throw error
-        }
-        const name = folder.slice(root.length + 1)
-        if (names.has(name)) continue
-        names.add(name)
-        found.push({name,file})
-      }
-    }
-    skills = found.sort((left,right)=>left.name.localeCompare(right.name))
+    skills = await discoverSkills(await codexSkillRoots(userHome,codexHome))
     return skills.map(({name},id)=>({name,id}))
   })
   ipc.handle('codex:skill', async (event, id) => {

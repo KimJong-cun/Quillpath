@@ -65,6 +65,7 @@ export type Message = {
   workspaceOutputs?: WorkspaceFileReference[]
   replyWorkspace?: string
   stages?: string[]
+  reasoning?: string
   executions?: ExecutionAttempt[]
   notice?: string
   working?: boolean

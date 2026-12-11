@@ -44,7 +44,10 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
   images: {
     load: () => ipcRenderer.invoke('image-extension:load'),
     importSkill: () => ipcRenderer.invoke('image-extension:import-skill'),
-    listTools: (server, token) => ipcRenderer.invoke('image-extension:list-tools', server, token),
+    localConfig: workspace => ipcRenderer.invoke('image-extension:local-config', workspace),
+    localSkill: id => ipcRenderer.invoke('image-extension:local-skill', id),
+    prepareSkill: text => ipcRenderer.invoke('image-extension:prepare-skill', text),
+    listTools: (server, token, localId) => ipcRenderer.invoke('image-extension:list-tools', server, token, localId),
     save: (config, token) => ipcRenderer.invoke('image-extension:save', config, token),
     generate: (id, workspace, revision, input) => ipcRenderer.invoke('image-extension:generate', id, workspace, revision, input),
     cancel: id => ipcRenderer.invoke('image-extension:cancel', id),
