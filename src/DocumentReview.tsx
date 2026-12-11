@@ -3,13 +3,13 @@ import {compareFiles} from '../demos/file-diff/compare.js'
 import {showTextReview} from '../demos/fused-diff/text-review.js'
 import type {DocumentDraft} from './documents'
 import {OfficePagination} from './OfficePagination'
-import type {ComparisonReview} from './documentComparisons'
+import type {ComparisonReview, DocumentReviewOutcome} from './documentComparisons'
 
 type ReviewProps = {
   savedReview?: ComparisonReview,
   onReviewChange?: (review: ComparisonReview) => void,
   proposal: NonNullable<DocumentDraft['proposal']>,
-  decide?: (apply: boolean, reviewed?: File) => void,
+  decide?: (apply: boolean, reviewed?: File, outcome?: DocumentReviewOutcome) => void,
   revise?: (proposal: NonNullable<DocumentDraft['proposal']>, text: string, instruction: string, original: boolean) => void,
 }
 
@@ -46,7 +46,11 @@ function WordReview({proposal, decide, revise, savedReview, onReviewChange}: Rev
       }
       if (type !== 'eiagent-word-decision') return
       if (apply === false) decide?.(false)
-      if (apply === true && file instanceof File && file.name === proposal.after.name) decide?.(true, file)
+      if (apply === true && file instanceof File && file.name === proposal.after.name) {
+        const {outcome}=event.data
+        if(outcome==='rejected')decide?.(false)
+        else if(outcome==='accepted'||outcome==='partial')decide?.(true,file,outcome)
+      }
     }
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)

@@ -4,7 +4,7 @@ import {DocumentReview} from './DocumentReview'
 import {FilePreview} from './FilePreview'
 import {Reader} from './Reader'
 import type {DocumentProposal} from './documents'
-import {documentFormat,type ComparisonReview,type DocumentComparison} from './documentComparisons'
+import {documentFormat,type ComparisonReview,type DocumentComparison,type DocumentReviewOutcome} from './documentComparisons'
 import type {Zoom} from './PreviewZoom'
 import type {WorkspaceFile} from './workspaceFiles'
 
@@ -16,7 +16,7 @@ export function DocumentIteration({draftSource, reviewedFile, reviewedSource, re
   onComparisonReview?: (review: ComparisonReview) => void,
   pending: boolean, error: string,
   close: () => void, returnToChat: () => void, importFile: () => void,
-  decide: (apply: boolean, reviewed?: File) => void, openLink: (url: string) => void,
+  decide: (apply: boolean, reviewed?: File, outcome?: DocumentReviewOutcome) => void, openLink: (url: string) => void,
   revise: (proposal: DocumentProposal, text: string, instruction: string, original: boolean) => void,
 }) {
   const dialog = useRef<HTMLDialogElement>(null)

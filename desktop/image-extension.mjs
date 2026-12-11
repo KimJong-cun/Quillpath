@@ -1,10 +1,11 @@
 import {randomUUID} from 'node:crypto'
-import {lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile} from 'node:fs/promises'
+import {lstat, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile} from 'node:fs/promises'
 import {basename, isAbsolute, join, relative, sep} from 'node:path'
 import {app, dialog, ipcMain, safeStorage} from 'electron'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import {ensureWorkspaceDirectory, validWorkspaceName} from './workspace-paths.mjs'
 
 const imageLimit = 20 * 1024 * 1024
 const skillLimit = 16 * 1024
@@ -77,7 +78,7 @@ function extensionFor(bytes) {
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return '.webp'
 }
 
-async function saveImages(root, stem, result, staging, signal) {
+async function saveImages(root, stem, result, staging, signal, folder) {
   if (result.isError) throw Error('MCP 图片工具执行失败')
   const blocks = (result.content ?? []).filter(block=>block.type === 'image')
   const images = blocks.slice(0, 4).map(block=>{
@@ -95,11 +96,7 @@ async function saveImages(root, stem, result, staging, signal) {
   const extensions = images.map(extensionFor)
   if (extensions.some(ext=>!ext)) throw Error('图片工具须返回 PNG、JPEG 或 WebP')
   signal.throwIfAborted()
-  const directory = join(root, '图片')
-  await mkdir(directory, {recursive:true})
-  if (!(await lstat(directory)).isDirectory() || relative(root, await realpath(directory)) !== '图片') {
-    throw Error('工作空间图片目录不可用')
-  }
+  const directory = await ensureWorkspaceDirectory(root, ['交付文档', folder])
   const names = []
   try {
     for (const [index, bytes] of images.entries()) {
@@ -123,7 +120,7 @@ async function saveImages(root, stem, result, staging, signal) {
       }
     }
     signal.throwIfAborted()
-    return names.map(name=>'图片/' + name)
+    return names.map(name=>'交付文档/' + folder + '/' + name)
   } catch (error) {
     await Promise.allSettled(names.map(name=>rm(join(directory,name),{force:true})))
     throw error
@@ -225,6 +222,8 @@ export function registerImageExtension(window, checkSender, workspaceRoot) {
   ipcMain.handle('image-extension:generate', async (event, id, workspace, revision, input)=>{
     checkSender(event)
     if (!fieldName.test(id) || active.has(id)) throw Error('图片请求无效')
+    const folder = input.delivery_folder === undefined ? '图片' : input.delivery_folder
+    if (!validWorkspaceName(folder)) throw Error('请提供有效的交付子目录名')
     const prompt = bounded(input.prompt, 8000, '图片提示词')
     const name = bounded(input.name ?? '生成图片', 80, '图片文件名').replace(/\.(png|jpe?g|webp)$/i,'')
     if (!prompt || !name || /^[. ]|[. ]$|[<>:"/\\|?*\u0000-\u001f]/.test(name) ||
@@ -250,7 +249,7 @@ export function registerImageExtension(window, checkSender, workspaceRoot) {
         signal.throwIfAborted()
         throw Error('MCP 图片调用失败，请检查连接、工具和参数。')
       })
-      return await saveImages(root, name, result, staging, signal)
+      return await saveImages(root, name, result, staging, signal, folder)
     } finally {
       active.delete(id)
       if (staging) {

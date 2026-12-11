@@ -9,7 +9,7 @@ export type ImageSettings = {
   extra?:string
 }
 export type ImageConfig = ImageSettings & {revision:string, hasToken:boolean, loadError?:boolean}
-export type ImageRequest = {prompt:unknown, name?:unknown}
+export type ImageRequest = {prompt:unknown, name?:unknown, delivery_folder?:unknown}
 export type DesktopImageBridge = {
   load():Promise<ImageConfig>
   importSkill():Promise<string | null>

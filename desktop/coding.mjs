@@ -1,23 +1,17 @@
 ﻿import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {mkdir, realpath, rename, rm, writeFile} from 'node:fs/promises'
+import {rename, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
+import {checkNewOutputPaths, ensureWorkspaceDirectory} from './workspace-paths.mjs'
 
 export function codingSession() {
   const jobs = new Map()
   async function write(root, filename, text) {
     if (typeof text !== 'string' || typeof filename !== 'string') throw Error('需要相对路径和文本')
+    await checkNewOutputPaths(root, [filename], ['代码', '交付文档'])
     const parts = filename.split(/[\\/]/)
-    if (parts.some(part => !part || part === '.' || part === '..' || /[:\x00]/.test(part))) throw Error('请使用工作区相对路径')
     const name = parts.pop()
-    let directory = root
-    for (const part of parts) {
-      directory = path.join(directory,part)
-      await mkdir(directory).catch(error => {if(error.code !== 'EEXIST') throw error})
-      directory = await realpath(directory)
-      const relative = path.relative(root,directory)
-      if (relative.startsWith('..'+path.sep) || relative === '..' || path.isAbsolute(relative)) throw Error('目录位于工作区外')
-    }
+    const directory = await ensureWorkspaceDirectory(root, parts)
     const temporary = path.join(directory,randomUUID()+'.tmp')
     try {
       await writeFile(temporary,text,{encoding:'utf8',flag:'wx'})

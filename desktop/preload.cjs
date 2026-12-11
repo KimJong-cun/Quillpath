@@ -1,4 +1,4 @@
-const {contextBridge, ipcRenderer} = require('electron')
+const {contextBridge, ipcRenderer, webUtils} = require('electron')
 let pdfConversionId = 0
 
 contextBridge.exposeInMainWorld('eiagentDesktop', {
@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     cancel: id => ipcRenderer.invoke('image-extension:cancel', id),
   },
   workspace: {
+    saveDocument: (id, name, data, expectedRevision) => ipcRenderer.invoke('workspace:save-document', id, name, data, expectedRevision),
     office: (id,task,action,input) => ipcRenderer.invoke('workspace:office',id,task,action,input),
     readPresentationDraft: (id,task,proposal) => ipcRenderer.invoke('workspace:office',id,task,'read-presentation',{proposal}),
     code: (id,name,args) => ipcRenderer.invoke('workspace:code',id,name,args),
@@ -60,7 +61,7 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     },
     choose: () => ipcRenderer.invoke('workspace:choose'),
     restore: () => ipcRenderer.invoke('workspace:restore'),
-    importItems: (id, kind) => ipcRenderer.invoke('workspace:import', id, kind),
+    importItems: (id, kind, files) => ipcRenderer.invoke('workspace:import', id, kind, files?.map(file => webUtils.getPathForFile(file))),
     list: (id, parts) => ipcRenderer.invoke('workspace:list', id, parts),
     read: (id, parts, bounded) => ipcRenderer.invoke('workspace:read', id, parts, bounded),
     readAbsolute: path => ipcRenderer.invoke('workspace:read-absolute', path),

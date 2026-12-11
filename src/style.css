@@ -10,8 +10,9 @@
 .providers textarea{font:inherit;border:1px solid var(--edge);border-radius:7px;padding:8px;resize:vertical}
 @media(max-width:560px){.providerGrid{grid-template-columns:1fr;gap:10px}.providerGrid nav{max-height:130px;overflow:auto}}
 .providers fieldset{border:0;padding:0;margin:0;min-width:0}
-.composerChanges{margin:0 clamp(14px,2vw,32px);max-height:min(28vh,220px);overflow:auto;border:1px solid var(--edge);border-radius:10px;background:var(--wash);padding:5px 8px;font-size:12px}
-.composerChanges header{padding:2px 4px;color:#525862}
+.composerChanges{max-height:min(24dvh,12rem);overflow:auto;border:1px solid var(--edge);border-radius:10px;background:var(--wash);padding:4px 8px}
+.composerChanges > :is(header,ul){font-size:12px}
+.composerChanges header{padding:0 4px 2px;color:var(--muted)}
 .composerChanges ul{list-style:none;margin:0;padding:0}
 .composerChanges li{display:flex;align-items:center;gap:4px;padding:2px 0}
 .composerChangeName{display:flex;align-items:center;gap:5px;flex:1;min-width:0;padding:4px}
@@ -395,8 +396,10 @@ aside { padding-inline: 12px; }
 .author { font-size: 13px; }
 .attachment { background: white; border-color: var(--edge); }
 .attachment:hover { background: var(--wash); }
-.composer {
+:is(.composer, .composerChanges) {
   width: calc(100% - 28px); max-width: 72ch; align-self: center; margin-inline: 0;
+}
+.composer {
   border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); padding: 9px;
   box-shadow: none;
 }
@@ -429,7 +432,8 @@ aside { padding-inline: 12px; }
   .bar { padding-inline: 6px; }
   aside { padding-inline: 5px; }
   .messages { padding-inline: 10px; }
-  .composer { width: calc(100% - 12px); padding: 8px; }
+  :is(.composer, .composerChanges) { width: calc(100% - 12px); }
+  .composer { padding: 8px; }
 }
 
 /* Flat window chrome keeps the conversation and the document in view. */
@@ -504,6 +508,15 @@ aside .workspaceTree .treeFile { padding-left: 23px; }
 aside .tree svg { color: var(--muted); }
 aside :is(.folder, .tree button):hover { background: var(--hover); }
 aside :is(.folder, .tree button):focus-visible { outline-offset: -2px; background: var(--active); }
+aside .workspaceTree .treeRow[aria-current=true] {
+  background: var(--accent-fill);
+  border-radius: 5px;
+  font-weight: 600;
+}
+aside .workspaceTree .treeRow[aria-current=true] svg { color: var(--accent); }
+@media (forced-colors: active) {
+  aside .workspaceTree .treeRow[aria-current=true] { outline: 1px solid Highlight; outline-offset: -1px; }
+}
 .workspaceImport :is(select,button) { font: inherit; font-size: 12px; padding: 3px 6px; }
 .composer .composerIcon {
   display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
@@ -762,6 +775,7 @@ aside .projectFilesHeading { margin-top: 24px; }
 .previewTabMenu button[aria-current=true] { color: var(--ink); }
 .tabs svg, .markdown a, .documentReviewEntryAction, .replyActions button { color: var(--accent); }
 .markdown a { text-underline-offset: .18em; }
+.markdown a.replyFileLink code { color: inherit; }
 .documentVersionPanes h3 { background: var(--wash); border-bottom: 1px solid var(--edge); }
 .loadingStatus::before { border-color: var(--edge); border-top-color: var(--accent); }
 .providers, .taskDialog, .documentIteration, .menu, .previewTabMenu, .fileActions [popover] {

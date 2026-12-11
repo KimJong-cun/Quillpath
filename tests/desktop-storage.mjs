@@ -28,6 +28,16 @@ try {
   app = await launch()
   let page = await app.firstWindow()
   await button(page, '配置模型').waitFor()
+  await expect(page.getByRole('heading', {name:'新任务', exact:true})).toBeVisible()
+  await expect(page.locator('.messages .user, .messages .reply, aside .tree button')).toHaveCount(0)
+  await expect(button(page, '选择工作空间')).toBeVisible()
+  await field(page, '消息').fill('保留这段草稿')
+  await button(page, '发送').click()
+  await expect(page.getByRole('dialog', {name:'设置', exact:true})).toBeVisible()
+  await button(page, '关闭设置').click()
+  await expect(field(page, '消息')).toHaveValue('保留这段草稿')
+  await expect(page.locator('.messages .user, .messages .reply')).toHaveCount(0)
+  await field(page, '消息').fill('')
   await page.evaluate(async () => {
     const encryptedKey = await window.eiagentDesktop.protectProviderKey('legacy-test-key')
     localStorage.setItem('eiagent.providers.v1', JSON.stringify({
@@ -40,7 +50,7 @@ try {
   await expect(field(page, '聊天模型')).toHaveValue('legacy-model')
   await button(page, '设置').click()
   await expect(field(page, 'API 密钥')).toHaveValue('legacy-test-key')
-  await button(page, '使用示例模式').click()
+  await button(page, '停用当前供应商').click()
   await button(page, '配置模型').waitFor()
   await field(page, '消息').fill('示例任务草稿')
   assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isVisible()), true)
@@ -141,7 +151,7 @@ try {
   await reply.getByRole('button', {name:'复制回复'}).click()
   await expect(reply.getByText('已复制', {exact:true})).toBeVisible()
   assert.equal(await app.evaluate(({clipboard}) => clipboard.readText()), '第一条已保存回复')
-  await page.locator('input[accept*="application/pdf"]').setInputFiles('public/reports/methods.pdf')
+  await page.locator('input[accept*="application/pdf"]').setInputFiles('tests/fixtures/methods.pdf')
   await page.getByRole('button', {name:/methods\.pdf PDF 文档/}).waitFor()
   await field(page, '消息').fill('尚未发送的草稿')
   await field(page, '权限模式').selectOption('全部同意')
@@ -152,10 +162,49 @@ try {
   const savedWidth = await fileWidth()
   await button(page, '关闭预览栏').click()
   assert.ok(!(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).includes(key))
+  await expect.poll(() => page.evaluate(async () => {
+    const open = indexedDB.open('eiagent.conversations', 1)
+    const db = await new Promise(resolve => {open.onsuccess = () => resolve(open.result)})
+    try {
+      const read = db.transaction('history').objectStore('history').get('current')
+      const state = await new Promise(resolve => {read.onsuccess = () => resolve(read.result)})
+      return state.tasks[state.index].draft
+    } finally {db.close()}
+  })).toBe('尚未发送的草稿')
+  await page.evaluate(async () => {
+    const open = indexedDB.open('eiagent.conversations', 1)
+    const db = await new Promise(resolve => {open.onsuccess = () => resolve(open.result)})
+    try {
+      const transaction = db.transaction('history', 'readwrite')
+      const history = transaction.objectStore('history')
+      const read = history.get('current')
+      read.onsuccess = () => {
+        const state = read.result
+        delete state.version
+        state.tasks[0].name = '多中心睡眠干预研究'
+        state.tasks[0].messages = [
+          {user:true, text:'请整理三个研究中心的睡眠干预结果，并生成一份可以预览的分析报告。'},
+          {user:false, text:'已整理三个研究中心的示例数据。报告对比了基线、第 4 周和第 8 周的睡眠效率变化，并附上研究设计与测量方法。', attachments:[0,1]},
+        ]
+        const task = state.tasks[state.index]
+        for (const message of task.messages) {
+          if (message.attachments) message.attachments = message.attachments.map(id => id + 2)
+        }
+        task.messages.splice(1, 0, {user:false, text:'这里是工作台的示例回复。你可以打开下面的报告，在右侧查看页面并继续提问。', attachments:[0,1]})
+        history.put(state, 'current')
+      }
+      await new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve
+        transaction.onabort = () => reject(transaction.error)
+      })
+    } finally {db.close()}
+  })
   await app.close()
   app = await launch()
   page = await app.firstWindow()
   await page.getByRole('heading', {name:'第一条已保存提问'}).waitFor()
+  await expect(button(page, '多中心睡眠干预研究')).toHaveCount(0)
+  await expect(page.getByText(/这里是工作台的示例回复/)).toHaveCount(0)
   await expect(button(page, '关闭预览栏')).toHaveCount(0)
   await button(page, '布局').click()
   await field(page, '显示预览栏').check()
@@ -199,8 +248,9 @@ try {
   await button(page, '发送').click()
   await page.getByText('重启后继续回复', {exact:true}).waitFor()
 
-  await button(page, '多中心睡眠干预研究').click()
+  await button(page, '新任务').click()
   assert.equal(await field(page, '消息').inputValue(), '示例任务草稿')
+  await expect(page.locator('.messages .user, .messages .reply')).toHaveCount(0)
   await button(page, '第一条已保存提问').click()
   let markPending
   const pendingRequest = new Promise(resolve => {markPending = resolve})
@@ -217,7 +267,7 @@ try {
   await expect(button(page, '重试')).toBeVisible()
 
   const taskRow = name => page.locator('.tasklist > div').filter({has: button(page, name)})
-  await taskRow('多中心睡眠干预研究').getByRole('button', {name:'重命名任务'}).click()
+  await taskRow('新任务').getByRole('button', {name:'重命名任务'}).click()
   await field(page, '任务名称').fill('保留的研究')
   await button(page, '保存名称').click()
   await taskRow('第一条已保存提问').getByRole('button', {name:'删除任务'}).click()

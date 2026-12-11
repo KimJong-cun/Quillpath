@@ -89,15 +89,22 @@ index 3979559..9b18d6b 100644
        "version": "4.64.8",
        "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.64.8.tgz",
 diff --git a/src/App.tsx b/src/App.tsx
-index 981a519..75b52e6 100644
+index 981a519..8881b30 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
-@@ -1,3 +1,4 @@
+@@ -1,9 +1,11 @@
 +import { uiText } from './ui/uiText';
  import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
  import type { ChangeItem } from './model/changes';
  import {
-@@ -27,14 +28,13 @@ import {
+   INITIAL_DECISIONS,
+   decisionTotals,
+   decisionsReducer,
++  finalItemDecision,
+   finalRevisionDecisions,
+   formattingItems,
+   idsUntil,
+@@ -27,14 +29,13 @@ import {
    type RangeState,
  } from './model/range';
  import { resolvedItemDecisions } from './model/resolved';
@@ -114,7 +121,7 @@ index 981a519..75b52e6 100644
  import { EngineStatus } from './ui/EngineStatus';
  import { ExportDialog, exportFailure, type ExportStatus } from './ui/ExportDialog';
  import { FileDropZones, type DocumentRole } from './ui/FileDropZones';
-@@ -42,12 +42,6 @@ import { InlineChangeCard } from './ui/InlineChangeCard';
+@@ -42,12 +43,6 @@ import { InlineChangeCard } from './ui/InlineChangeCard';
  import { LoadingModal } from './ui/LoadingModal';
  import { Outline } from './ui/Outline';
  import { CompareProgress, Progress } from './ui/Progress';
@@ -127,7 +134,7 @@ index 981a519..75b52e6 100644
  import { RangeDialog, RangePickingBar, hasRange, rangeMessage } from './ui/RangeControl';
  import { ResumePrompt } from './ui/ResumePrompt';
  import { ThemeToggle } from './ui/ThemeToggle';
-@@ -58,12 +52,59 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
+@@ -58,12 +53,59 @@ import { savedItemIds, showBlockUpdates, skippedEditsNotice, useEdits, type Bloc
  import { useCompareSettings } from './ui/useCompareSettings';
  import { useExportSettings } from './ui/useExportSettings';
  import { useTheme } from './ui/theme';
@@ -188,7 +195,7 @@ index 981a519..75b52e6 100644
  import { useKeyboardShortcuts, type ShortcutAction } from './ui/useKeyboardShortcuts';
  import { registerServiceWorker } from './serviceWorker';
  
-@@ -81,22 +122,106 @@ type Confirmation =
+@@ -81,22 +123,106 @@ type Confirmation =
  
  const paragraphs = (count: number) => (count === 1 ? '1 paragraph' : `${count} paragraphs`);
  
@@ -272,7 +279,7 @@ index 981a519..75b52e6 100644
 +  appearance: 'light' | 'warm';
 +  savedDecisions?: Record<string, Decision>;
 +  progress?: (outcome: 'accepted' | 'partial' | 'rejected' | 'viewed', decisions: Record<string, Decision>) => void;
-+  decide?: (apply: boolean, file?: File) => void;
++  decide?: (apply: boolean, file?: File, outcome?: 'accepted' | 'partial' | 'rejected') => void;
 +  paginate?: (file: File) => void;
 +  revise?: (text: string, instruction: string, original: boolean) => void;
 +} } = {}) {
@@ -300,7 +307,7 @@ index 981a519..75b52e6 100644
    const store = storage.status === 'ready' ? storage.store : null;
    const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
    // The review saved by an earlier visit is offered once, before any file is chosen (FR-47).
-@@ -109,33 +234,23 @@ export function App() {
+@@ -109,33 +235,23 @@ export function App() {
  
    const [settings, setSettings] = useCompareSettings();
    const [settingsOpen, setSettingsOpen] = useState(false);
@@ -339,7 +346,7 @@ index 981a519..75b52e6 100644
    const [review, dispatch] = useReducer(decisionsReducer, INITIAL_DECISIONS);
    const [currentItemId, setCurrentItemId] = useState<string | null>(null);
    /** The current change's card in the Edited's panel was closed; it comes back with the next selection (FR-28a). */
-@@ -147,10 +262,6 @@ export function App() {
+@@ -147,10 +263,6 @@ export function App() {
    const [rangeState, setRangeState] = useState<RangeState>(initialRange(null));
    const [picking, setPicking] = useState(false);
    const [rangeOpen, setRangeOpen] = useState(false);
@@ -350,7 +357,7 @@ index 981a519..75b52e6 100644
    const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
    /** The comment bubbles the reviewer closed in the Resolved column; not saved (FR-27c). */
    const [closedBubbles, setClosedBubbles] = useState<ReadonlySet<string>>(new Set());
-@@ -177,15 +288,19 @@ export function App() {
+@@ -177,15 +289,19 @@ export function App() {
        setPendingEdits(saved.edits.length > 0 ? { comparison, edits: saved.edits } : null);
      } else {
        setPendingEdits(null);
@@ -373,7 +380,7 @@ index 981a519..75b52e6 100644
      setConfirmation(null);
      setClosedBubbles(new Set());
    }
-@@ -265,90 +380,13 @@ export function App() {
+@@ -265,90 +381,13 @@ export function App() {
      () => (comparison ? outOfRangeBlocks(comparison.analysis.index, rangeState.endPoint, positions) : new Set<string>()),
      [comparison, rangeState, positions],
    );
@@ -464,7 +471,7 @@ index 981a519..75b52e6 100644
    const requestRevertChange = useCallback(
      (itemId: string) => {
        const unid = revertable.get(itemId);
-@@ -357,9 +395,8 @@ export function App() {
+@@ -357,9 +396,8 @@ export function App() {
      [revertable],
    );
    const showReverts = (updates: BlockUpdate[]) => {
@@ -475,7 +482,7 @@ index 981a519..75b52e6 100644
    };
  
    // The replay of a resumed review's edits, once the panels show its comparison. Nothing is
-@@ -369,7 +406,7 @@ export function App() {
+@@ -369,7 +407,7 @@ export function App() {
      if (!pendingEdits || editSession?.comparison !== pendingEdits.comparison) return;
      setPendingEdits(null);
      const { updates, skipped } = restoreEdits(pendingEdits.edits);
@@ -484,7 +491,7 @@ index 981a519..75b52e6 100644
      if (skipped > 0) setResumeNotice(skippedEditsNotice(skipped));
    }, [pendingEdits, editSession, restoreEdits]);
  
-@@ -413,11 +450,24 @@ export function App() {
+@@ -413,11 +451,24 @@ export function App() {
      [resolvedSides, positions, rangeState.endPoint],
    );
    const formatting = useMemo(() => formattingItems(items ?? [], range), [items, range]);
@@ -511,7 +518,7 @@ index 981a519..75b52e6 100644
    const itemById = useMemo(() => new Map((items ?? []).map((item) => [item.id, item])), [items]);
    const labelById = useMemo(
      () => new Map(entries.flatMap((entry) => (entry.type === 'item' ? [[entry.item.id, entry.label] as const] : []))),
-@@ -425,12 +475,19 @@ export function App() {
+@@ -425,12 +476,19 @@ export function App() {
    );
    const totals = useMemo(
      () => ({
@@ -533,7 +540,7 @@ index 981a519..75b52e6 100644
  
    /** Makes an item the current one; `reveal` scrolls the panels to it (not for a click in a panel). */
    const select = useCallback(
-@@ -449,8 +506,8 @@ export function App() {
+@@ -449,8 +507,8 @@ export function App() {
    const selectHeading = useCallback((unid: string) => revealBlock(scrollers(), unid, scrollController), [scrollers, scrollController]);
  
    const decide = useCallback((itemId: string, decision: Decision | null) => {
@@ -544,7 +551,7 @@ index 981a519..75b52e6 100644
  
    const setComment = useCallback((itemId: string, text: string | null) => dispatch({ type: 'setComment', itemId, text }), []);
  
-@@ -497,19 +554,20 @@ export function App() {
+@@ -497,19 +555,20 @@ export function App() {
    /** Decides the undecided reviewable items up to and including `itemId`; returns their ids. */
    const decideUntil = useCallback(
      (itemId: string, decision: Decision) => {
@@ -571,7 +578,7 @@ index 981a519..75b52e6 100644
    );
  
    const onShortcut = (action: ShortcutAction) => {
-@@ -517,7 +575,7 @@ export function App() {
+@@ -517,7 +576,7 @@ export function App() {
        setHelpOpen((open) => !open);
        return;
      }
@@ -580,7 +587,7 @@ index 981a519..75b52e6 100644
      if (action === 'next' || action === 'previous') {
        const target = step(order, current ?? null, action === 'next' ? 1 : -1);
        if (target !== null) select(target, true);
-@@ -532,17 +590,16 @@ export function App() {
+@@ -532,17 +591,16 @@ export function App() {
      let decided = [current.id];
      if (action === 'acceptUntil' || action === 'rejectUntil') decided = decideUntil(current.id, decision);
      else decide(current.id, decision);
@@ -601,7 +608,7 @@ index 981a519..75b52e6 100644
    useEffect(() => {
      if (!showCard) return;
      const onKey = (event: KeyboardEvent) => {
-@@ -559,6 +616,7 @@ export function App() {
+@@ -559,6 +617,7 @@ export function App() {
    // The author last downloaded with, for this comparison: it wins over the Edited's own.
    const [usedAuthor, setUsedAuthor] = useState<{ comparison: Comparison; author: string } | null>(null);
    const [exportState, setExportState] = useState<ExportStatus>({ status: 'idle' });
@@ -609,7 +616,7 @@ index 981a519..75b52e6 100644
    const openExport = useCallback(() => {
      setExportState({ status: 'idle' });
      setExportOpen(true);
-@@ -582,12 +640,6 @@ export function App() {
+@@ -582,12 +641,6 @@ export function App() {
    const requestFile = (role: DocumentRole, file: File) =>
      editedBlockIds.length > 0 ? setConfirmation({ type: 'file', role, file, count: editedBlockIds.length }) : setFile(role, file);
  
@@ -622,7 +629,7 @@ index 981a519..75b52e6 100644
    const confirmAction = () => {
      const action = confirmation;
      setConfirmation(null);
-@@ -618,11 +670,15 @@ export function App() {
+@@ -618,11 +671,15 @@ export function App() {
      }
    };
  
@@ -641,7 +648,7 @@ index 981a519..75b52e6 100644
      setExportState({ status: 'running', startedAt: performance.now() });
      try {
        const liveItems = items ?? current.analysis.items;
-@@ -639,22 +695,50 @@ export function App() {
+@@ -639,22 +696,60 @@ export function App() {
          author,
          edits: session?.patches(),
        });
@@ -683,6 +690,16 @@ index 981a519..75b52e6 100644
 +    void download(comparison, review, { undecided: 'accept', author: comparison.result.editedAuthor ?? exportSettings.author }, deliver);
 +  }
 +
++  function applyWorkbenchReview() {
++    const decisions = new Set((items ?? []).map(item => finalItemDecision(item, review, range, 'accept', ignored)));
++    if (decisions.has('reject') && !decisions.has('accept')) {
++      embedded?.decide?.(false);
++      return;
++    }
++    const outcome = decisions.has('reject') ? 'partial' : 'accepted';
++    finishWorkbenchReview(file => embedded?.decide?.(true, file, outcome));
++  }
++
    return (
 -    <main className="app">
 +    <main className={embedded ? 'app app--embedded' : 'app'}>
@@ -696,7 +713,7 @@ index 981a519..75b52e6 100644
              original={files.original}
              edited={files.edited}
              onFile={requestFile}
-@@ -678,29 +762,39 @@ export function App() {
+@@ -678,29 +773,39 @@ export function App() {
              navigationDisabled={order.length === 0}
              helpOpen={helpOpen}
              onHelpOpenChange={setHelpOpen}
@@ -707,7 +724,7 @@ index 981a519..75b52e6 100644
 +        {(embedded?.decide || embedded?.paginate) && (
 +          <div className="toolbar" role="group" aria-label="提交审阅结果">
 +            {embedded.decide && <button type="button" className="button button--primary" disabled={!comparison || exportState.status === 'running'}
-+              onClick={() => finishWorkbenchReview(file => embedded.decide?.(true, file))}>应用建议</button>}
++              onClick={applyWorkbenchReview}>应用建议</button>}
 +            {embedded.paginate && (
 +              <button type="button" className="button" disabled={!comparison || exportState.status === 'running'}
 +                onClick={() => finishWorkbenchReview(embedded.paginate!)}>Word 分页预览</button>
@@ -744,7 +761,7 @@ index 981a519..75b52e6 100644
          onDismissStorage={() => setStorageNoticeDismissed(true)}
          resumeNotice={resumeNotice}
          onDismissResume={() => setResumeNotice(null)}
-@@ -709,57 +803,46 @@ export function App() {
+@@ -709,57 +814,46 @@ export function App() {
        {comparison && picking && <RangePickingBar onCancel={() => setPicking(false)} />}
  
        {comparison ? (
@@ -817,7 +834,7 @@ index 981a519..75b52e6 100644
                  resolved={side === 'resolved' ? resolved : undefined}
                  scrollQuietly={scrollController.scrollQuietly}
                  onPickParagraph={side === 'left' && picking ? pickParagraph : undefined}
-@@ -767,15 +850,15 @@ export function App() {
+@@ -767,15 +861,15 @@ export function App() {
                  onToggleComment={side === 'resolved' ? toggleBubble : undefined}
                  bubbles={
                    side === 'resolved' ? (
@@ -836,7 +853,7 @@ index 981a519..75b52e6 100644
                        onDecide={decide}
                        onDecideUntil={decideUntil}
                        comment={review.comments[cardItem.id]}
-@@ -788,19 +871,23 @@ export function App() {
+@@ -788,19 +882,23 @@ export function App() {
                />
              ))}
            </div>
@@ -864,7 +881,7 @@ index 981a519..75b52e6 100644
                formattingChoice={review.formattingChoice}
                onFormattingChoice={(choice) => dispatch({ type: 'setFormattingChoice', choice })}
                formattingShown={formattingShown}
-@@ -817,17 +904,17 @@ export function App() {
+@@ -817,17 +915,17 @@ export function App() {
                <button
                  type="button"
                  className="changes-rail__show"
@@ -885,7 +902,7 @@ index 981a519..75b52e6 100644
          <FileDropZones original={files.original} edited={files.edited} onFile={setFile} onSwap={swap} />
        )}
        {engineState.status === 'loading' && (
-@@ -909,9 +996,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -909,9 +1007,9 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
    const [title, label, text] = ((): [string, string, string] => {
      switch (confirmation.type) {
        case 'revertChange':
@@ -897,7 +914,7 @@ index 981a519..75b52e6 100644
        case 'revertAll':
          return [`Revert your edits in ${paragraphs(confirmation.count)}?`, 'Revert all', undone];
        case 'swap':
-@@ -920,9 +1007,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
+@@ -920,9 +1018,12 @@ function ConfirmAction({ confirmation, onConfirm, onCancel }: { confirmation: Co
          return ['Open another file?', 'Open', `Opening another file discards your edits in ${paragraphs(confirmation.count)}.`];
        case 'range':
          return [
@@ -913,7 +930,7 @@ index 981a519..75b52e6 100644
          ];
      }
    })();
-@@ -946,13 +1036,15 @@ function Notices(props: {
+@@ -946,13 +1047,15 @@ function Notices(props: {
      <div className="notices" aria-live="polite">
        {comparisonError && (
          <p className="notice notice--error" role="alert">
@@ -932,7 +949,7 @@ index 981a519..75b52e6 100644
          </p>
        )}
        {props.resumeNotice && (
-@@ -974,7 +1066,7 @@ function Notices(props: {
+@@ -974,7 +1077,7 @@ function Notices(props: {
  
  function DismissButton({ onClick }: { onClick: () => void }) {
    return (
@@ -1194,7 +1211,7 @@ index d80dcf9..4fa6cbb 100644
 +  border-radius: 999px;
 +}
 diff --git a/src/main.tsx b/src/main.tsx
-index f7c32b7..1c79e1a 100644
+index f7c32b7..bcba717 100644
 --- a/src/main.tsx
 +++ b/src/main.tsx
 @@ -3,8 +3,37 @@ import { createRoot } from 'react-dom/client';
@@ -1229,7 +1246,7 @@ index f7c32b7..1c79e1a 100644
 +        ? (text, instruction, original) => window.parent.postMessage({ type: 'eiagent-word-revise', text, instruction, original }, event.origin)
 +        : undefined,
 +      decide: canDecide !== false
-+        ? (apply, file) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file }, event.origin)
++        ? (apply, file, outcome) => window.parent.postMessage({ type: 'eiagent-word-decision', apply, file, outcome }, event.origin)
 +        : undefined,
 +      paginate: canPaginate === true
 +        ? file => window.parent.postMessage({ type: 'eiagent-word-pagination', file }, event.origin)

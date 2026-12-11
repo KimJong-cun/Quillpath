@@ -4,7 +4,7 @@ import type {ReactNode} from 'react'
 import {ProviderSkills,type ProviderSkill} from './ProviderSkills'
 import {toolFailureReason,type ToolExecution} from './execution'
 import {readReplyStream,type Progress} from './replyStream'
-import {definitions,executeTool,isDocumentTool,isWriteTool,labels,requiresToolApproval,searchQuery,type Access,type SearchMode,type ToolName} from './toolAccess'
+import {definitions,executeTool,isDocumentTool,isWriteTool,labels,requiresToolApproval,searchQuery,workspaceInstructions,type Access,type SearchMode,type ToolName} from './toolAccess'
 import {isBrowserTool} from './browserTools'
 import {estimateMessageTokens,estimateTextTokens,summaryMessage,type ContextMessage} from './conversationContext'
 
@@ -203,6 +203,7 @@ export async function requestReply(profile:Profile,messages:ContextMessage[],sig
   const options=profile.options?.[profile.model]
   const resume=wordApproval?.cursor
   const history:unknown[]=resume?.history??[]
+  if(!resume&&access().workspace)history.push({role:'system',content:workspaceInstructions})
   for(const message of resume?[]:providerContext(profile,messages,context?.summary)){
     signal.throwIfAborted()
     history.push(await completionMessage(message))
@@ -541,7 +542,7 @@ export function Providers({config,save,close,preferences}:{
         <button type="button" onClick={()=>backupInput.current?.click()}>导入配置</button>
         <button type="button" onClick={exportBackup} disabled={!config.profiles.length}>导出配置</button>
       </>}
-      <button type="button" onClick={()=>commit(async ()=>({...config,active:''}))}>使用示例模式</button>
+      {config.active&&<button type="button" onClick={()=>commit(async ()=>({...config,active:''}))}>停用当前供应商</button>}
       <button className="new">{saving?'正在保存…':'保存并启用'}</button>
     </footer>}</fieldset>
   </form></dialog>

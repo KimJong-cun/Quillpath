@@ -8,6 +8,7 @@ import {initializeWorkspace} from './init-workspace.mjs'
 import {codingSession} from './coding.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 import {officeSession} from './office/session.mjs'
+import {checkNewOutputPaths, publishDelivery} from './workspace-paths.mjs'
 
 const agentReadLimit = 32 * 1024 * 1024
 
@@ -36,19 +37,9 @@ async function readBoundedFile(target) {
 export function registerWorkspaceHandlers(window, checkSender) {
   const record = path.join(app.getPath('userData'), 'last-workspace.json')
   const roots = new Map()
+  let activeId
   const coding = codingSession()
-  const office = officeSession(undefined, async () => {
-    const {response} = await dialog.showMessageBox(window, {
-      type: 'question',
-      title: '启用 Excel 工具',
-      message: '允许 Microsoft Excel 连接 EIagent 的本机加载项？',
-      detail: 'EIagent 将为当前 Windows 用户生成用于 localhost 加载项的开发证书。Windows 可能另行显示信任确认窗口。',
-      buttons: ['取消', '继续设置'],
-      defaultId: 0,
-      cancelId: 0,
-    })
-    return response === 1
-  })
+  const office = officeSession()
   window.once('closed', () => {void coding.close().catch(console.error)})
   window.once('closed', () => {void office.close().catch(console.error)})
   ipcMain.handle('workspace:office', async (event, id, task, action, input) => {
@@ -72,10 +63,46 @@ export function registerWorkspaceHandlers(window, checkSender) {
     const root = await resolveEntry(id,[])
     switch (name) {
       case 'write_file': return coding.write(root,args.path,args.text)
-      case 'run_program': return coding.run(root,args.program,args.args ?? [])
+      case 'run_program': {
+        const outputs = [...(args.new_documents ?? []), ...(args.document_versions ?? []).map(pair => pair.after_path)]
+        await checkNewOutputPaths(root, outputs, ['交付文档'])
+        if (args.output_files !== undefined) {
+          if (!Array.isArray(args.output_files) || args.output_files.length > 50) throw Error('需要最多 50 个工作区相对路径')
+          await checkNewOutputPaths(root, args.output_files, ['代码', '交付文档'])
+        }
+        return coding.run(root,args.program,args.args ?? [])
+      }
       case 'process_status': return coding.status(root,args.id)
       case 'stop_program': return coding.stop(root,args.id)
       default: throw Error('未知代码工具')
+    }
+  })
+  const savingDeliveries = new Set()
+  ipcMain.handle('workspace:save-document', async (event, id, name, bytes, expectedRevision) => {
+    checkSender(event)
+    const check = () => {
+      if (id !== activeId) throw Error('工作区已切换，请切回生成文档的工作区后再保留')
+    }
+    check()
+    if (typeof name !== 'string' || !/\.(docx|md)$/i.test(name) || name.split('/').at(-1).length > 150 ||
+      !(bytes instanceof ArrayBuffer) || bytes.byteLength > agentReadLimit) throw Error('需要不超过 32 MiB 的 Word 或 Markdown 文件')
+    if (expectedRevision !== undefined && (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision))) {
+      throw Error('缺少有效的文件版本，请重新读取工作稿')
+    }
+    const root = await resolveEntry(id, [])
+    const key = path.join(root, name).toLowerCase()
+    if (savingDeliveries.has(key)) throw Error('正在保存该文件，请稍后重试')
+    savingDeliveries.add(key)
+    try {
+      const verify = expectedRevision === undefined ? undefined : async target => {
+        const {data} = await readBoundedFile(target)
+        if (createHash('sha256').update(Buffer.from(data)).digest('hex') !== expectedRevision) {
+          throw Error('磁盘文件已修改。请放弃这份旧建议，再基于最新文档生成建议。')
+        }
+      }
+      return await publishDelivery(root, name, temporary => writeFile(temporary, Buffer.from(bytes), {flag: 'wx', flush: true}), check, verify)
+    } finally {
+      savingDeliveries.delete(key)
     }
   })
   let picking = false
@@ -124,8 +151,9 @@ export function registerWorkspaceHandlers(window, checkSender) {
   function registerRoot(root) {
     const id = randomUUID()
     roots.set(id, root)
+    activeId = id
     watchRoot(id, root)
-    return {id, name: path.basename(root) || root, identity: createHash('sha256').update(root).digest('hex')}
+    return {id, name: path.basename(root) || root, identity: createHash('sha256').update(root).digest('hex'), localPath: root}
   }
 
   async function resolveEntry(id, parts) {
@@ -183,20 +211,38 @@ export function registerWorkspaceHandlers(window, checkSender) {
       .map(entry => ({name: entry.name, kind: entry.isDirectory() ? 'directory' : 'file'}))
   })
 
-  ipcMain.handle('workspace:import', async (event, id, kind) => {
+  ipcMain.handle('workspace:import', async (event, id, kind, dropped) => {
     checkSender(event)
     if (picking) return null
-    if (!isWorkspaceImportKind(kind)) throw Error('请选择有效的导入类型')
+    if (kind !== 'mixed' && !isWorkspaceImportKind(kind)) throw Error('请选择有效的导入类型')
     picking = true
     try {
       const root = await resolveEntry(id, [])
-      const selection = await dialog.showOpenDialog(window, {
+      if (dropped !== undefined && (kind !== 'mixed' || !Array.isArray(dropped) ||
+        !dropped.every(source => typeof source === 'string' && path.isAbsolute(source)))) throw Error('请选择本地文件')
+      const selection = dropped ? {filePaths:dropped} : await dialog.showOpenDialog(window, {
         title: kind === 'library' ? '选择已下载的开源库文件夹' : '选择要导入工作空间的文件',
         properties: [kind === 'library' ? 'openDirectory' : 'openFile', 'multiSelections'],
-        filters: kind === 'template' ? [{name: 'Word 和 Markdown 模板', extensions: ['docx', 'md']}] : undefined,
+        filters: kind === 'template' ? [{name: '文档和演示模板', extensions: ['docx', 'md', 'pptx', 'potx']}] : undefined,
       })
       if (selection.canceled) return null
-      return await importWorkspaceItems(root, kind, selection.filePaths)
+      if (kind !== 'mixed') return await importWorkspaceItems(root, kind, selection.filePaths)
+      const choices = []
+      for (const source of selection.filePaths) {
+        const {response} = await dialog.showMessageBox(window, {
+          title: '选择文件用途', message: path.basename(source), detail: source,
+          buttons: ['作为参考', '修改这份', '用作模板', '取消导入'], defaultId: 0, cancelId: 3,
+        })
+        if (response === 3 || id !== activeId) return null
+        choices.push({source, kind: ['reference', 'draft', 'template'][response]})
+      }
+      const result = {imported: [], skipped: []}
+      for (const choice of choices) {
+        const batch = await importWorkspaceItems(root, choice.kind, [choice.source])
+        result.imported.push(...batch.imported)
+        result.skipped.push(...batch.skipped)
+      }
+      return result
     } finally {
       picking = false
     }

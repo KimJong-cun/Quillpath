@@ -9,8 +9,8 @@ const fileLimit = 5 * 1024 * 1024
 const contentLimit = 64 * 1024
 const invalidText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u
 
-export type DocumentProposal = {before: File, after: File, id?: string, replyIndex?: number}
-export type DocumentSource = {workspace: string, path: string, revision?: string}
+export type DocumentProposal = {before: File, after: File, id?: string, replyIndex?: number, destination?: DocumentSource}
+export type DocumentSource = {workspace: string, path: string, revision?: string, delivery?: true}
 export type DocumentWork = {file?: File, source?: DocumentSource, proposal?: DocumentProposal}
 export type DocumentDraft = DocumentWork & {previous?: File, other?: DocumentWork[]}
 export type DocumentAccess = {
@@ -22,6 +22,11 @@ export type DocumentAccess = {
 
 export function sameDocumentSource(left?: DocumentSource, right?: DocumentSource) {
   return Boolean(left && right && left.workspace === right.workspace && left.path === right.path)
+}
+
+export async function documentRevision(bytes: ArrayBuffer) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export async function latestDocumentWork<T extends DocumentWork>(work: T, workspace?: WorkspaceDirectory): Promise<T> {
@@ -37,8 +42,7 @@ export async function latestDocumentWork<T extends DocumentWork>(work: T, worksp
     // The directory or file may have changed during the read.
   }
   if (!disk) throw Error(work.file ? '磁盘文件已移动、删除或无法读取：'+source.path : '未找到工作区文件：'+source.path)
-  const digest = await crypto.subtle.digest('SHA-256', await disk.arrayBuffer())
-  const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  const revision = await documentRevision(await disk.arrayBuffer())
   if (work.file && source.revision === revision) return work
   // Older saved tasks did not record which disk revision produced their working copy.
   const file = work.file && !source.revision && disk.lastModified <= work.file.lastModified ? work.file : disk
@@ -76,12 +80,12 @@ function checkContent(text: unknown): asserts text is string {
   }
 }
 
-export async function describeDocument(file: File) {
+export async function describeDocument(file: File, path?: string) {
   const bytes = await readBytes(file)
   if (format(file.name) === 'md') {
     const text = decodeText(bytes)
     if (text.length > contentLimit) throw Error('Markdown 正文超过 64 Ki 字符')
-    return JSON.stringify({name: file.name, format: 'markdown', text})
+    return JSON.stringify({name: file.name, path, format: 'markdown', text})
   }
   const {paragraphs} = await openWord(bytes)
   const rows = paragraphs.map((paragraph, index) => {
@@ -92,7 +96,7 @@ export async function describeDocument(file: File) {
       tableCell: isWordParent(paragraph, 'tc') || undefined,
     }
   })
-  const description = JSON.stringify({name: file.name, format: 'docx', paragraphs: rows})
+  const description = JSON.stringify({name: file.name, path, format: 'docx', paragraphs: rows})
   if (description.length > contentLimit || rows.length > 6000) throw Error('Word 正文超过读取上限')
   return description
 }
@@ -248,7 +252,7 @@ export async function proposeDocument(draft: DocumentDraft | undefined, args: Re
   if (before) {
     if (name !== undefined && name !== before.name) throw Error('请省略文件名以继续编辑当前工作稿')
   } else {
-    if (typeof name !== 'string' || name.length > 150 || /[<>:"/\\|?*\x00-\x1f]/.test(name) || name !== name.trim()) {
+    if (typeof name !== 'string' || name.length > 150 || /[<>:"/\\|?*\x00-\x1f]|^(?:con|nul|aux|prn|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(name) || name !== name.trim()) {
       throw Error('请给出以 .docx 或 .md 结尾的文件名')
     }
     before = format(name) === 'docx'

@@ -1,6 +1,54 @@
 # EIagent 开发交接
 
-先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-006 的文档处理方案，以及现有界面和本地存储的验收条件。
+先读 [AGENTS.md](../AGENTS.md) 和[项目使用说明](usage.md)，再核对相关源码和测试。[需求与验收](requirements.md)记录了 DOC-001 至 DOC-007 的文档处理方案，以及现有界面和本地存储的验收条件。
+
+## 工作空间用途与交付路径（WS-001、WS-002）
+
+新工作空间初始显示参考资料和交付文档。桌面导入支持批量选取、拖入文件和逐项指定用途。多份相关交付由 Agent 从首次生成起传入相同的 `delivery_folder`；已交付文件沿原路径续改。入口见 desktop/workspace.mjs、desktop/workspace-paths.mjs 和 src/toolAccess.ts。
+
+验证通过：`npm.cmd test`、`npm.cmd run build`、`npm.cmd run check:deps`，以及最终构建的 desktop-preview、workspace-output 和启用本机 Excel 的 office-ui。覆盖拖放导入、同批文件不同用途、Word 审批保存到子目录、Excel 与 PPT 共用任务目录及交付链接定位。
+
+2026 年 12 月 11 日，执行 npm.cmd run package:win 并输出至 release/clean-x64。打包版 office-ui 启用本机 Excel 后通过。核对安装资源未包含真实测试使用的 API 密钥或测试工作空间。
+
+Windows x64 安装实测（PKG-002）。0.1.1 精简包静默安装耗时 218.3 秒，安装后运行 office-ui 并启用本机 Excel，验证 Excel 和 PPT 审批及同目录交付。静默卸载后安装目录和卸载注册项已清除。测试使用本机 Python 跳过 OCR 下载。
+
+## 首次启动空白任务（DATA-001）
+
+2026 年 12 月 10 日，[启动入口](../src/main.tsx)改为在全新配置下显示空白「新任务」、选择工作空间和配置模型入口。未配置模型时发送会打开设置并保留草稿。两份预置 PDF 已移至测试样本目录。[存储迁移](../src/desktopStorage.ts)清除旧版内置示例的正文与附件引用，保留真实记录、草稿、PDF 及审阅关联索引。
+
+[桌面存储回归](../tests/desktop-storage.mjs)验证了干净启动、旧示例迁移、真实附件预览与重启续聊。启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test`、`npm.cmd run check:deps`、`node tests/basic-ui.mjs`、`node tests/workspace.mjs` 均通过。源码版用 [EIagent.cmd](../EIagent.cmd) 启动。
+
+## 交付稿续改与审阅颜色（DOC-006、DOC-007）
+
+2026 年 12 月 10 日，[文档保存流程](../src/main.tsx)为内置工具首次交付的文件记录来源。同一任务再次批准时，[桌面工作区](../desktop/workspace.mjs)核对磁盘版本，写回原交付路径，并刷新对话链接和已打开的预览。导入底稿、关联的已有文档和来源未标记的旧交付稿沿用任务副本。
+
+[Word 审阅](../demos/docx-diff/two-pane.patch)按实际提交的决定记录全部接受、部分接受或全部拒绝。对话中的状态随任务保存。打开存档比较时保留最终状态。全部拒绝和放弃建议时保留原版。代码写入与待审文件卡片按批准或拒绝显示绿、红两色。
+
+使用真实 Agent `gpt-6.2-sol` 在隔离工作区从参考资料生成与续改巡检 Word。已核对审阅前无输出、两轮保存和对话标记、文件链接、左栏选中和重启后的磁盘新版及本轮存档。源码版重开 [EIagent.cmd](../EIagent.cmd) 即可使用。
+
+`node tests/workspace-output.mjs` 验证部分接受的内容与标记、全部拒绝、冲突时保留磁盘文件、已有底稿保护和重启后的续改。启用 `EIAGENT_TEST_WORD=1` 的 `npm.cmd test`、`npm.cmd run check:deps` 与 `node tests/office-tools.mjs` 通过。Word 补丁在干净上游工作树中通过应用检查。
+
+## 对话中的交付文件预览链接（UI-008）
+
+[工作区文件树](../src/WorkspaceTree.tsx)随对话链接展开祖先目录，在目标行加载后定位。视口外或被固定标题遮挡的目标会滚到左栏可见区域中部，接近列表边界时滚到可达位置。点击文件也会打开右侧预览。[样式](../src/style.css)在暖色与夜间模式下用底色、加粗文字和陶土色图标标记当前项，并让待审文件改动栏与输入框等宽、对齐，在长列表时限制高度。[桌面用例](../tests/workspace-output.mjs)覆盖自动打开左栏、多级目录、长目录滚动、标题遮挡或手动折叠后的重复定位、跨文件切换高亮，以及宽窄窗口中待审栏对齐与按钮可见性。重开 [EIagent.cmd](../EIagent.cmd) 即可使用。
+
+2026 年 12 月 10 日，`npm.cmd test` 与 `npm.cmd run check:deps` 通过，暖色和夜间模式的选中效果已通过桌面截图检查。
+
+[路径识别](../src/replyWorkspacePaths.ts)按当前桌面工作区核对回复中的本机路径。绝对文件夹路径下自动列出该目录的文件，点击文件名打开右侧预览。新回复记录生成时的工作区。旧回复可以用指向当前工作区的有效绝对路径确定归属，再识别同一条回复里的简写路径。重开 [EIagent.cmd](../EIagent.cmd) 后原对话即可显示链接。
+
+[工作区工具](../src/toolAccess.ts)将成功列出或读取的已有工作区文件接入回复预览，并要求回答文件位置时逐篇给出相对路径链接。[桌面用例](../tests/workspace-output.mjs)覆盖六个带空格的 DOCX 文件名、纯文本目录路径、键盘展开、重启后的旧回复和其他工作区同名文件。`npm.cmd test` 与 `npm.cmd run check:deps` 已通过。另在隔离桌面会话中按反馈截图构造历史消息，对「电网6篇」中的六份真实 Word 逐篇打开并检查了预览。
+
+[回复 Markdown](../src/ReplyMarkdown.tsx)依据任务中已登记的工作区路径显示文件链接，支持文件名、相对路径、内联代码及 Markdown 链接。路径记录随对话保存。点击后复用工作区文件树的右栏预览入口。切换到其他工作区或文件移动后会显示提示。同名文件优先匹配本条回复的文件记录，其余无法消歧的名称需使用完整相对路径。
+
+Word、Markdown 及 Office 待审稿在保留写盘后登记，文本代码和配图在写入后登记。程序已生成的标准文档及 `output_files` 声明并查到的其他输出也可从回复预览。[工作区回归](../tests/workspace-output.mjs)覆盖代码键盘打开、CSV 链接、中文 Word 写盘前后、重启、同名工作区和删除行为。`npm.cmd test`、`npm.cmd run check:deps` 及 `node tests/office-ui.mjs` 已通过。后续安装包由当前源码重新构建。
+
+## 新工作区文档保存与目录分类（WS-004、DOC-007、OFFICE-003、IMG-001）
+
+旧版在新工作区保留新建 DOCX 后只保存任务工作稿，独立的 [Electron 回归](../tests/workspace-output.mjs)在读取 `交付文档/新建.docx` 时得到 `ENOENT`。修复后，[文档工具](../src/toolAccess.ts)记录待审交付路径，[桌面工作区](../desktop/workspace.mjs)在保留后将最终内容保存到绑定的工作区。保留前和撤销后没有最终文件，同名冲突保留磁盘已有文件。保留成功后，回复卡片和左侧文件树显示交付稿路径。
+
+Agent 按用途优先查询 `参考资料/`、`代码/` 和 `交付文档/`。标准工作区的文本写入以及程序声明的新交付稿检查创建路径。已有项目保留原目录兼容性。PowerPoint 和 Excel 待审副本保留到 `交付文档/`，新生成的配图保存到 `交付文档/图片/`。工作区文件查找路径和保存时点见[项目使用说明](usage.md)。
+
+`npm.cmd test` 和 `npm.cmd run check:deps` 已通过。新工作区回归核对了中文正文、审批状态和相对路径、文件树、撤销、只读、切换工作区、同名保护、参考资料优先查阅与代码写入。`node tests/office-tools.mjs` 和 `node tests/office-ui.mjs` 覆盖 PowerPoint 的生成、同名保护、逐页预览和保存，Excel 专项环境开关未启用。后续制作安装包时由源码重新构建。
 
 ## GitHub 仓库使用说明（PKG-001、DOC-004）
 
@@ -62,7 +110,7 @@ AGENT-003 参考本机 VS Code Codex 扩展 `26.1201.41126` 的设置，移除�
 
 ## Windows 完整依赖安装包（PKG-002）
 
-2026 年 12 月 10 日确定将可分发的 OCR、PPT Master 和 Pi for Excel 运行依赖随 Windows x64 安装包交付。[打包命令](../package.json)通过[运行环境准备脚本](../scripts/prepare-win-runtime.ps1)把嵌入式 Python 3.13、OCR 轮子依赖和六项模型、PPT Master 官方 Skill 目录、Pi 编译产物和加载项运行依赖交给 [electron-builder](../electron-builder.yml)。Vite 编译进前端产物的库列为构建依赖。使用者无需自行安装 Node.js、Python 或 Git 来使用这些包内功能。
+以下为 12 月 10 日的旧包记录。12 月 11 日的精简包已移除 Pi for Excel，安装包内的 Office 运行目录只含 PPT Master 和 Python。旧方案将可分发的 OCR、PPT Master 和 Pi for Excel 运行依赖随 Windows x64 安装包交付。[打包命令](../package.json)通过[运行环境准备脚本](../scripts/prepare-win-runtime.ps1)把嵌入式 Python 3.13、OCR 轮子依赖和六项模型、PPT Master 官方 Skill 目录、Pi 编译产物和加载项运行依赖交给 [electron-builder](../electron-builder.yml)。Vite 编译进前端产物的库列为构建依赖。使用者无需自行安装 Node.js、Python 或 Git 来使用这些包内功能。
 
 桌面版通过[运行环境路径](../desktop/runtime-paths.mjs)使用安装包内资源。PPT 内容生成和 OCR 转换使用嵌入式 Python。Excel 使用本机 Excel 和 Office.js，证书仅在目标电脑上经用户确认后生成。Word 精确分页和 PPT 分页预览分别使用本机 Word 和 PowerPoint。
 
@@ -132,9 +180,11 @@ UI-002 启动时右侧预览为空，示例 PDF 可从左侧文件栏或对话�
 
 ## Excel 和 PowerPoint（OFFICE-001 至 OFFICE-003）
 
-[Office 工具声明](../src/officeTools.ts)接入现有工具循环和执行记录。[桌面会话](../desktop/office/session.mjs)按工作区及任务隔离副本。Excel 通过临时 Office 加载项调用 Pi 原生的概览、区域读取、单元格写入和公式填充。PPT Master 使用 Quick Generate 检查和导出新演示，已有演示走原生往返流程。双方复用对话区的审批与「待审文件改动」，在用户保留后另存，冲突时保留磁盘原文件。
+[Office 工具声明](../src/officeTools.ts)接入现有工具循环和执行记录。[桌面会话](../desktop/office/session.mjs)按工作区及任务隔离副本。Excel 通过 desktop/office/excel-com.ps1 调用本机桌面 Excel，执行概览、区域读取、单元格写入和公式填充。含宏、外部连接、嵌入对象或加载项的工作簿需另存普通 XLSX。PPT Master 使用 Quick Generate 检查和导出新演示，已有演示走原生往返流程。双方复用对话区的审批与「待审文件改动」，在用户保留后另存，冲突时保留磁盘原文件。
 
-[安装脚本](../scripts/install-office-tools.ps1)固定 Pi for Excel 和 PPT Master 的上游提交。源码版默认查项目内 `.office-runtime/`，也可由 `EIAGENT_OFFICE_RUNTIME` 指定外置运行目录。现有 Windows 安装包未内嵌该运行环境。关闭应用会收尾本次 Office 副本，待审 Office 文件应在关闭前保留，历史执行记录仍按会话存储。
+[安装脚本](../scripts/install-office-tools.ps1)准备 PPT Master 运行环境。源码版默认查项目内 `.office-runtime/`，也可由 `EIAGENT_OFFICE_RUNTIME` 指定外置运行目录。精简版 Windows x64 安装包内嵌 PPT Master。关闭应用会收尾本次 Office 副本，待审 Office 文件应在关闭前保留，历史执行记录仍按会话存储。
+
+2026 年 12 月 11 日，启用 EIAGENT_TEST_EXCEL 后，office-tools 和打包版 office-ui 测试均通过，覆盖公式回读、待审副本、布尔和零值摘要、审批交付以及对话链接定位文件。
 
 2026 年 12 月 9 日，运行 `npm.cmd test`、`npm.cmd run check:deps`、`$env:EIAGENT_TEST_EXCEL='1'; node tests/office-tools.mjs` 和 `$env:EIAGENT_TEST_EXCEL='1'; node tests/office-ui.mjs`。使用本机 Excel 验证读取原始实验数据、公式保存和计算值回读，使用 PPT Master 验证关联汇报的 5 页原生文字及指定页修改。桌面版用本机模拟供应商验证工具声明、只读、审批、待审摘要、保留另存及执行记录。开发证书和两项上游运行环境已通过安装脚本复验。
 
@@ -202,7 +252,7 @@ PKG-001 使用 [electron-builder 配置](../electron-builder.yml)生成 Windows 
 
 ## Codex EI 写作插件
 
-2026 年 12 月 8 日，作者确认 EI 写作 Agent 继续在 Codex 插件内运行，首条流程为选题。该项无 EIagent 桌面端需求编号。已从安装缓存还原原本地市场的插件源码，位置为 `C:/Users/33088/Desktop/123test/paper-mainline-review-marketplace`，并安装 `ei-writing-assistant@paper-tools-local` 2.2.0。
+2026 年 12 月 8 日，作者确认 EI 写作 Agent 继续在 Codex 插件内运行，首条流程为选题。该项无 EIagent 桌面端需求编号。已从安装缓存还原原本地市场的插件源码，位置为 `paper-mainline-review-marketplace`，并安装 `ei-writing-assistant@paper-tools-local` 2.2.0。
 
 插件中的 `scripts/topic_flow.py`、`hooks/hooks.json` 和选题模式规则共同处理候选题批次、作者确认、四列 Excel 和最终定题。选题资料分析、候选理由和定题后的工程或数据方案仍由 Codex 执行。Excel 和状态位于使用时的工作目录 `.codex/ei-topic-flow`。
 

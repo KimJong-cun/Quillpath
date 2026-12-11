@@ -1,7 +1,7 @@
 import type {Config, ToolCursor} from './Providers'
 import type {ContextSummary} from './conversationContext'
-import type {DocumentComparison} from './documentComparisons'
-import type {DesktopWorkspaceBridge} from './workspaceFiles'
+import type {DocumentComparison, DocumentReviewOutcome} from './documentComparisons'
+import type {DesktopWorkspaceBridge, WorkspaceFileReference} from './workspaceFiles'
 import type {DocumentDraft, DocumentSource} from './documents'
 import type {DesktopImageBridge} from './imageTools'
 import {interruptExecution, type ExecutionAttempt} from './execution'
@@ -48,11 +48,12 @@ declare global {
   }
 }
 
-export type ReviewedDocument = {file: File, applied: boolean, path?: string, source?: DocumentSource}
+export type ReviewedDocument = {file: File, applied: boolean, path?: string, source?: DocumentSource, outcome?: DocumentReviewOutcome}
 export type ReviewedFile = {id: string, name: string, outcome: '已保留' | '已撤销' | '已允许写入' | '已拒绝写入'}
 export type Message = {
   text: string
   user: boolean
+  removedSample?: true
   documentIteration?: boolean
   documentSelection?: {proposalId: string, text: string, original: boolean}
   reviewedDocument?: ReviewedDocument
@@ -60,7 +61,9 @@ export type Message = {
   reviewedFiles?: ReviewedFile[]
   attachments?: number[]
   pastedImages?: File[]
-  images?: {workspace:string, path:string}[]
+  images?: WorkspaceFileReference[]
+  workspaceOutputs?: WorkspaceFileReference[]
+  replyWorkspace?: string
   stages?: string[]
   executions?: ExecutionAttempt[]
   notice?: string
@@ -75,7 +78,26 @@ export type Message = {
 export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
   document?: DocumentDraft, contextSummary?: ContextSummary}
 
-type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[]}
+type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[], version?: 2}
+
+function removeLegacySample(task: Task): Task {
+  const [question, answer] = task.messages
+  const hasSample = question?.user && question.text === '请整理三个研究中心的睡眠干预结果，并生成一份可以预览的分析报告。' &&
+    !answer?.user && answer?.text === '已整理三个研究中心的示例数据。报告对比了基线、第 4 周和第 8 周的睡眠效率变化，并附上研究设计与测量方法。'
+  // Document proposals, Word approvals, and context summaries use the original message indices.
+  const messages = task.messages.map((message, index): Message => {
+    const attachments = message.attachments
+    const usesSample = attachments?.length === 2 && attachments[0] === 0 && attachments[1] === 1
+    const sampleReply = usesSample && !message.user &&
+      message.text === '这里是工作台的示例回复。你可以打开下面的报告，在右侧查看页面并继续提问。'
+    if ((hasSample && index < 2) || sampleReply) {
+      return {text: '', user: message.user, removedSample: true}
+    }
+    return attachments ? {...message, attachments: attachments.filter(id => id >= 2).map(id => id - 2)} : message
+  })
+  const name = hasSample && !task.named && task.name === '多中心睡眠干预研究' ? '新任务' : task.name
+  return {...task, name, messages}
+}
 export type SavedPdf = {id: string, file: File}
 export type Conversations = {tasks: Task[], index: number, attachments: SavedPdf[]}
 
@@ -131,7 +153,8 @@ export async function openConversationStorage() {
         if (!(file instanceof File)) throw new Error('Missing saved PDF')
         return {id, file}
       }))
-      const tasks = state.tasks.map(task => ({
+      const savedTasks = state.version === 2 ? state.tasks : state.tasks.map(removeLegacySample)
+      const tasks = savedTasks.map(task => ({
         ...task,
         messages: task.messages.map(message => {
           if (message.working) {
@@ -164,7 +187,7 @@ export async function openConversationStorage() {
         for (const id of savedIds) {
           if (!activeIds.has(id)) pdfs.delete(id)
         }
-        history.put({tasks, index, attachmentIds}, 'current')
+        history.put({tasks, index, attachmentIds, version: 2} satisfies StoredConversations, 'current')
       }
       await committed(transaction)
     },

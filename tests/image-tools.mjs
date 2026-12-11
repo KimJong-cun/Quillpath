@@ -71,7 +71,7 @@ try {
     }, path)
   }
   await select(workspace)
-  await page.getByRole('button', {name:'更改工作空间'}).click()
+  await page.getByRole('button', {name:'选择工作空间'}).click()
   await expect(page.getByRole('button', {name:'测试项目', exact:true})).toBeVisible()
   await page.getByRole('button', {name:'图片扩展', exact:true}).click()
   const panel = page.getByRole('dialog', {name:'图片扩展'})
@@ -99,7 +99,9 @@ try {
     advertised = request.tools
     const last = request.messages.at(-1)
     const image = advertised.find(tool => tool.function.name === 'generate_image')
-    const message = last.role === 'tool' || !image ? {content:'处理完成'} : {tool_calls:[{
+    const content = last.role === 'tool' && last.content.startsWith('{')
+      ? '处理完成\n\n请看 `'+JSON.parse(last.content).savedImages[0]+'`。' : '处理完成'
+    const message = last.role === 'tool' || !image ? {content} : {tool_calls:[{
       id:'image', type:'function', function:{name:'generate_image', arguments:JSON.stringify({prompt:'画一张流程示意图', name:'实验配图'})},
     }]}
     await route.fulfill({json:{choices:[{message}]}})
@@ -122,8 +124,8 @@ try {
   await expect(attachment).toBeVisible()
   assert.match(advertised.find(tool => tool.function.name === 'generate_image').function.description, /清晰的中文标签/)
   assert.deepEqual(calls, [{name:'image_generate', arguments:{prompt:'画一张流程示意图'}}])
-  assert.deepEqual(await readFile(join(workspace, '图片', '实验配图.png')), Buffer.from(png,'base64'))
-  await attachment.click()
+  assert.deepEqual(await readFile(join(workspace, '交付文档', '图片', '实验配图.png')), Buffer.from(png,'base64'))
+  await page.getByRole('link', {name:'交付文档/图片/实验配图.png',exact:true}).click()
   await expect(page.getByRole('img', {name:'实验配图.png'})).toBeVisible()
   await expect(page.getByRole('img', {name:'实验配图.png'})).toHaveJSProperty('naturalWidth',1)
 
@@ -145,7 +147,7 @@ try {
   const second = page.getByRole('button', {name:/^查看图片 实验配图-[0-9a-f]{8}\.png$/})
   await expect(second).toBeVisible()
   const secondName=(await second.getAttribute('aria-label')).slice('查看图片 '.length)
-  assert.deepEqual(await readFile(join(workspace,'图片',secondName)),Buffer.from(png,'base64'))
+  assert.deepEqual(await readFile(join(workspace,'交付文档','图片',secondName)),Buffer.from(png,'base64'))
   await expect(page.getByText('处理完成',{exact:true})).toHaveCount(3)
   await app.close()
   app=await launch()

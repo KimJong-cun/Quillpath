@@ -5,8 +5,6 @@ import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mj
 
 const categories = new Map([
   ['交付文档', '存放已确认交付的 Word、Markdown、PDF 和交付清单。待审稿可继续在 EIagent 的任务中迭代。'],
-  ['代码', '存放独立脚本、示例代码和新建项目。已有项目可继续在原目录维护。'],
-  ['模板', '存放可复用的 Word 和 Markdown 模板。用模板生成的正式成稿请放到「交付文档」。'],
   ['参考资料', '存放参考论文、项目资料和数据说明，供写作或分析时查阅。'],
 ])
 

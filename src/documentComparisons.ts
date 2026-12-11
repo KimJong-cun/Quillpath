@@ -1,11 +1,13 @@
 import {workspaceFile,workspaceRelativePath,type WorkspaceDirectory} from './workspaceFiles'
 import {blankWordDocument} from './documents'
 
+export type DocumentReviewOutcome = 'accepted' | 'partial' | 'rejected'
 export type ComparisonReview = {
-  outcome: 'accepted' | 'partial' | 'rejected' | 'viewed',
+  outcome: DocumentReviewOutcome | 'viewed',
   decisions: Record<string, 'accepted' | 'rejected'>,
 }
-export type DocumentComparison = {id: string, path: string, before?: File, after: File, reviewed?: boolean, review?: ComparisonReview}
+export type DocumentComparison = {id: string, path: string, before?: File, after: File, reviewed?: boolean,
+  review?: ComparisonReview, finalOutcome?: DocumentReviewOutcome}
 
 const documentExtension = /\.(docx|md|pdf)$/i
 const ignoredDirectories = new Set(['.git','node_modules','__pycache__'])

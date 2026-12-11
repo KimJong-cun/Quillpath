@@ -1,22 +1,24 @@
 export type WorkspaceFile = {kind: 'file', name: string, getFile: (bounded?: boolean) => Promise<File>}
+export type WorkspaceFileReference = {workspace: string, path: string}
 export type WorkspaceDirectory = {
-  kind: 'directory', name: string, identity?: string, desktopId?: string, values: () => AsyncIterable<WorkspaceEntry>
-  importItems?: (kind: WorkspaceImportKind) => Promise<WorkspaceImportResult | null>
+  kind: 'directory', name: string, identity?: string, desktopId?: string, localPath?: string, values: () => AsyncIterable<WorkspaceEntry>
+  importItems?: (kind: WorkspaceImportKind, files?: File[]) => Promise<WorkspaceImportResult | null>
 }
-export type WorkspaceImportKind = 'draft' | 'template' | 'reference' | 'library'
+export type WorkspaceImportKind = 'mixed' | 'draft' | 'template' | 'reference' | 'library'
 type WorkspaceImportResult = {imported: string[], skipped: {path: string, reason: string}[]}
-type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
-type DesktopWorkspace = {id: string, name: string, identity: string}
+export type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
+type DesktopWorkspace = {id: string, name: string, identity: string, localPath?: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
 export type DesktopWorkspaceBridge = {
+  saveDocument(id: string, name: string, data: ArrayBuffer, expectedRevision?: string): Promise<string>
   office?(id:string,task:string,action:'run'|'cancel'|'decide'|'preview',input:Record<string,unknown>):Promise<unknown>
   readPresentationDraft(id: string, task: string, proposal: string): Promise<DesktopFile>
   code(id:string,name:string,args:Record<string,unknown>):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   choose(): Promise<DesktopWorkspace | null>
   restore(): Promise<DesktopWorkspace | null>
-  importItems(id: string, kind: WorkspaceImportKind): Promise<WorkspaceImportResult | null>
+  importItems(id: string, kind: WorkspaceImportKind, files?: File[]): Promise<WorkspaceImportResult | null>
   list(id: string, parts: string[]): Promise<{name: string, kind: WorkspaceEntry['kind']}[]>
   read(id: string, parts: string[], bounded?: boolean): Promise<DesktopFile>
   readAbsolute(path: string): Promise<DesktopFile>
@@ -38,8 +40,8 @@ export function desktopDirectory(bridge: DesktopWorkspaceBridge, workspace: Desk
       }
     }}
   }
-  return {...directory(workspace.name, []), identity: workspace.identity, desktopId:workspace.id,
-    importItems: kind => bridge.importItems(workspace.id, kind)}
+  return {...directory(workspace.name, []), identity: workspace.identity, desktopId:workspace.id, localPath:workspace.localPath,
+    importItems: (kind,files) => bridge.importItems(workspace.id, kind,files)}
 }
 
 const directoryIdentities = new WeakMap<WorkspaceDirectory, string>()
@@ -73,8 +75,28 @@ export function uploadedDirectory(files: File[]): WorkspaceDirectory {
   return makeDirectory(files[0].webkitRelativePath.split('/')[0], root)
 }
 
-export async function* workspacePaths(directory: WorkspaceDirectory, prefix = ''): AsyncGenerator<string> {
+const workspaceSections = ['参考资料', '文档底稿', '代码', '交付文档', '模板']
+
+async function* workspaceEntries(directory: WorkspaceDirectory, prioritize: boolean) {
+  if (!prioritize) {
+    yield* directory.values()
+    return
+  }
+  const sections = new Map<string, WorkspaceDirectory>()
+  const other: WorkspaceEntry[] = []
   for await (const entry of directory.values()) {
+    if (entry.kind === 'directory' && workspaceSections.includes(entry.name)) sections.set(entry.name, entry)
+    else other.push(entry)
+  }
+  for (const name of workspaceSections) {
+    const entry = sections.get(name)
+    if (entry) yield entry
+  }
+  yield* other
+}
+
+export async function* workspacePaths(directory: WorkspaceDirectory, prefix = ''): AsyncGenerator<string> {
+  for await (const entry of workspaceEntries(directory, !prefix)) {
     const path = prefix + entry.name
     if (entry.kind === 'directory') yield* workspacePaths(entry, path + '/')
     else yield path
@@ -123,12 +145,16 @@ export async function localFile(path: string, workspace?: WorkspaceDirectory): P
 }
 
 export async function workspaceFile(directory: WorkspaceDirectory, path: string, bounded?: boolean): Promise<File | undefined> {
+  return (await workspaceFileEntry(directory, path))?.getFile(bounded)
+}
+
+export async function workspaceFileEntry(directory: WorkspaceDirectory, path: string): Promise<WorkspaceFile | undefined> {
   const separator = path.indexOf('/')
   const name = separator < 0 ? path : path.slice(0, separator)
   for await (const entry of directory.values()) {
     if (entry.name !== name) continue
-    if (separator < 0 && entry.kind === 'file') return entry.getFile(bounded)
-    if (separator >= 0 && entry.kind === 'directory') return workspaceFile(entry, path.slice(separator + 1), bounded)
+    if (separator < 0 && entry.kind === 'file') return entry
+    if (separator >= 0 && entry.kind === 'directory') return workspaceFileEntry(entry, path.slice(separator + 1))
     break
   }
 }

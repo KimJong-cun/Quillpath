@@ -133,7 +133,7 @@ try {
   await app.evaluate(({dialog}, directory) => {
     dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]})
   }, data)
-  await page.getByRole('button', {name: '更改工作空间'}).click()
+  await page.getByRole('button', {name: '选择工作空间'}).click()
   await page.getByRole('button', {name: '新建任务'}).click()
   await send('打开论文')
   await expect(approval()).toContainText('切换当前工作稿')

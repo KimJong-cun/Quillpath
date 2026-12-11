@@ -1,16 +1,73 @@
-import {useEffect, useState, type ComponentProps} from 'react'
+import {useEffect, useMemo, useState, type ComponentProps} from 'react'
 import {Check, Copy} from 'lucide-react'
 import Markdown, {type ExtraProps} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import {indexReplyFiles, workspaceFileHref} from './replyFileLinks'
+import {replyFolderFiles, replyWorkspacePaths, type ReplyWorkspacePath} from './replyWorkspacePaths'
+import type {WorkspaceDirectory, WorkspaceFileReference} from './workspaceFiles'
 
-export function ReplyMarkdown({text,onOpen}:{text:string,onOpen:(url:string)=>void}){
-  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
-    a:({href,children})=>href&&/^https?:\/\//i.test(href)
-      ? <a href={href} onClick={event=>{event.preventDefault();onOpen(href)}}>{children}</a>
-      : <span>{children}</span>,
+const noPaths: ReplyWorkspacePath[] = []
+
+export function ReplyMarkdown({text,onOpen,onOpenFile,onOpenFolder,files,position,directory,replyWorkspace,workspaceVersion}:{text:string,onOpen:(url:string)=>void,
+  onOpenFile:(file:WorkspaceFileReference)=>void,onOpenFolder:(folder:WorkspaceFileReference)=>void,
+  files:ReturnType<typeof indexReplyFiles>,position:number,
+  directory?:WorkspaceDirectory,replyWorkspace?:string,workspaceVersion:number}){
+  const [lookup,setLookup]=useState<{directory:WorkspaceDirectory,text:string,paths:ReplyWorkspacePath[]}>()
+  const [selected,setSelected]=useState<string|null>()
+  const [listing,setListing]=useState<{folder:ReplyWorkspacePath,files?:WorkspaceFileReference[]}>()
+  useEffect(()=>{
+    setSelected(undefined)
+  },[text,directory])
+  useEffect(()=>{
+    if(!directory?.localPath||!text)return
+    const controller=new AbortController()
+    void replyWorkspacePaths(text,directory,replyWorkspace,controller.signal).then(paths=>{
+      if(!controller.signal.aborted)setLookup({directory,text,paths})
+    }).catch(()=>{
+      if(!controller.signal.aborted)setLookup({directory,text,paths:noPaths})
+    })
+    return ()=>controller.abort()
+  },[text,directory,replyWorkspace,workspaceVersion])
+  const paths=lookup&&lookup.directory===directory&&lookup.text===text?lookup.paths:noPaths
+  const rooted=useMemo(()=>indexReplyFiles(paths.map(path=>({...path,position}))),[paths,position])
+  const folder=paths.find(path=>path.folder&&(selected===undefined?path.absolute:path.path===selected))
+  useEffect(()=>{
+    if(!directory||!folder)return
+    let active=true
+    void replyFolderFiles(directory,folder).then(files=>{
+      if(active)setListing({folder,files})
+    }).catch(()=>{
+      if(active)setListing({folder})
+    })
+    return ()=>{active=false}
+  },[directory,folder])
+  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rooted.decorate(position),files.decorate(position)]} skipHtml components={{
+    a:({href,children,node})=>{
+      if(href&&/^https?:\/\//i.test(href)){
+        return <a href={href} onClick={event=>{event.preventDefault();onOpen(href)}}>{children}</a>
+      }
+      const index=node?.properties.dataReplyPath?rooted:files
+      const file=href?index.resolve(href,position,true):undefined
+      if(file?.folder)return <a className="replyFileLink" href={workspaceFileHref(file.path)} title={file.path}
+        aria-expanded={folder?.path===file.path}
+        onClick={event=>{
+          event.preventDefault()
+          setSelected(folder?.path===file.path?null:file.path)
+          onOpenFolder(file)
+        }}>{children}</a>
+      return file?<a className="replyFileLink" href={workspaceFileHref(file.path)} title={file.path}
+        onClick={event=>{event.preventDefault();onOpenFile(file)}}>{children}</a>:<span>{children}</span>
+    },
     pre:CodeBlock,
     p:({children})=><p>{Array.isArray(children)?children.map(renderTitle):renderTitle(children)}</p>
-  }}>{text}</Markdown></div>
+  }}>{text}</Markdown>
+    {folder&&listing?.folder===folder&&(listing.files?.length?<ul aria-label={folder.path}>
+      {listing.files.map(file=><li key={file.path}>
+        <a className="replyFileLink" href={workspaceFileHref(file.path)} title={file.path}
+          onClick={event=>{event.preventDefault();onOpenFile(file)}}>{file.path.split('/').at(-1)}</a>
+      </li>)}
+    </ul>:<p role="status">{listing.files?'该文件夹中没有文件。':'无法读取该文件夹。'}</p>)}
+  </div>
 }
 
 function CodeBlock({node, children, ...props}:ComponentProps<'pre'>&ExtraProps){

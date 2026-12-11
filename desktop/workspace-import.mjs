@@ -71,7 +71,7 @@ export async function importWorkspaceItems(root, kind, sources) {
         await copyLibrary(source, directory, name)
       } else {
         if (!info.isFile()) throw Error('请选择普通文件')
-        if (kind === 'template' && !/\.(docx|md)$/i.test(name)) throw Error('模板支持 Word 和 Markdown')
+        if (kind === 'template' && !/\.(docx|md|pptx|potx)$/i.test(name)) throw Error('模板支持 Word、Markdown 和 PowerPoint')
         await copyFile(source, join(directory, name), constants.COPYFILE_EXCL)
       }
       result.imported.push(label)

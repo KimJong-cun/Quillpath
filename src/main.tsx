@@ -2,12 +2,13 @@ import {labels,modes,policy,withBrowserAccess,writeOutput,type Mode,type Access,
 import {WebReader} from './WebReader'
 import {isBrowserTool,type BrowserPage} from './browserTools'
 import {CopyReply,ReplyMarkdown} from './ReplyMarkdown'
+import {indexReplyFiles} from './replyFileLinks'
 import {ReplyActivity} from './ReplyActivity'
 import {interruptExecution,recordTool,type ExecutionAttempt,type ToolExecution} from './execution'
 import {compactReplyContext,estimateReplyContext,modelContextWindow,ModelControls,persistConfig,Providers,readConfig,requestReply,type Config} from './Providers'
 import {ContextUsage} from './ContextUsage'
 import type {ContextMessage} from './conversationContext'
-import {captureDocuments,documentComparisons,documentFormat,documentPaths,isComparableDocument,newDocumentPaths,verifyDocumentPaths,type ComparisonReview,type DocumentComparison,type DocumentSnapshot} from './documentComparisons'
+import {captureDocuments,documentComparisons,documentFormat,documentPaths,isComparableDocument,newDocumentPaths,verifyDocumentPaths,type ComparisonReview,type DocumentComparison,type DocumentReviewOutcome,type DocumentSnapshot} from './documentComparisons'
 import React,{Fragment,useCallback,useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Panel,PanelGroup,PanelResizeHandle} from 'react-resizable-panels'
@@ -17,7 +18,7 @@ import {WorkspaceTree} from './WorkspaceTree'
 import {FilePreview} from './FilePreview'
 import {PreviewTabs} from './PreviewTabs'
 import type {Zoom} from './PreviewZoom'
-import {desktopDirectory,uploadedDirectory,workspaceFile,workspaceIdentity,workspaceRelativePath,type WorkspaceDirectory,type WorkspaceFile,type WorkspaceImportKind} from './workspaceFiles'
+import {desktopDirectory,uploadedDirectory,workspaceFile,workspaceFileEntry,workspaceIdentity,workspaceRelativePath,type WorkspaceDirectory,type WorkspaceFile,type WorkspaceFileReference,type WorkspaceImportKind} from './workspaceFiles'
 import {openConversationStorage,type Conversations,type ConversationStorage,type Message,type RestoredWordApproval,type ReviewedDocument,type ReviewedFile,type SavedPdf,type Task,type WordCheckpoint} from './desktopStorage'
 import {defaultVisibility,useWorkspaceLayout} from './workspaceLayout'
 import {TaskDialog} from './TaskDialog'
@@ -26,7 +27,7 @@ import {ImageExtension} from './ImageExtension'
 import {ChatImages, clipboardImages, maxChatImages} from './ChatImages'
 import {generateImages,type ImageConfig} from './imageTools'
 import {isOfficeTool,isOfficeWrite,type OfficeProposal} from './officeTools'
-import {activateDocument,describeDocument,documentPreviewSource,latestDocumentWork,type DocumentAccess,type DocumentDraft,type DocumentProposal,type DocumentSource} from './documents'
+import {activateDocument,describeDocument,documentPreviewSource,documentRevision,latestDocumentWork,type DocumentAccess,type DocumentDraft,type DocumentProposal,type DocumentSource} from './documents'
 import './style.css'
 import './scrollbars.css'
 
@@ -35,6 +36,12 @@ type Item={name:string,url:string,web?:boolean,partition?:string,source?:Workspa
 type WorkspaceTask = Task & {id: string}
 type TextEdit = {id:string,file:OutputFile,text:string,revision:string,position:number}
 type OfficeEdit = OfficeProposal & {workspace:string,desktopId:string,position:number}
+
+function recordWorkspaceOutputs(message:Message, files:WorkspaceFileReference[]):Message {
+  if(!files.length)return message
+  const outputs=new Map([...message.workspaceOutputs??[],...files].map(file=>[file.workspace+'\0'+file.path,file]))
+  return {...message,workspaceOutputs:[...outputs.values()]}
+}
 
 function conversationMessages(messages: Message[]): ContextMessage[] {
   return messages.filter(message=>message.text||message.pastedImages?.length).map(message=>({
@@ -49,11 +56,7 @@ async function outputRevision(file:OutputFile) {
 async function fileRevision(file:File) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())).join(',')
 }
-const reports:Item[]=[{name:'睡眠干预效果报告.pdf',url:'/reports/sleep.pdf'},{name:'研究设计与方法.pdf',url:'/reports/methods.pdf'}]
 const panes=['文件','对话','预览']
-const first:Task={name:'多中心睡眠干预研究',draft:'',messages:[
-  {user:true,text:'请整理三个研究中心的睡眠干预结果，并生成一份可以预览的分析报告。'},
-  {user:false,text:'已整理三个研究中心的示例数据。报告对比了基线、第 4 周和第 8 周的睡眠效率变化，并附上研究设计与测量方法。',attachments:[0,1]}]}
 function Mark(){return <span className="mark"><Activity size={21}/></span>}
 function newTask(): WorkspaceTask {
   return {id: crypto.randomUUID(), name: '新任务', draft: '', messages: []}
@@ -65,7 +68,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   storage?:ConversationStorage,restored?:Conversations,initialConfig?:Config,
   wordApprovals?:Map<string,RestoredWordApproval>,restoreFailed?:boolean
 }){
-  const [tasks,setTasks]=useState<WorkspaceTask[]>(() => (restored?.tasks ?? [first]).map(task => ({
+  const [tasks,setTasks]=useState<WorkspaceTask[]>(() => (restored?.tasks ?? [newTask()]).map(task => ({
     ...task, id: task.id ?? crypto.randomUUID(),
   })))
   const [index,setIndex]=useState(restored?.index??0)
@@ -73,6 +76,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const documents=useRef(new Map(tasks.map(item=>[item.id,item.document])))
   const documentInput=useRef<HTMLInputElement>(null)
   const [documentError,setDocumentError]=useState('')
+  const savingDocuments=useRef(new Set<DocumentProposal>())
   const textEdits=useRef(new Map<string,TextEdit[]>())
   const [officeEdits,setOfficeEdits]=useState<Record<string,OfficeEdit[]>>({})
   const officeRuns=useRef(new Set<AbortController>())
@@ -140,7 +144,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   }
   const readingPositions=useRef<Record<number,ReadingPosition>>({})
   const fileZooms=useRef<Record<number,Zoom>>({})
-  const [files,setFiles]=useState<(Item|undefined)[]>(()=>[...reports,...(restored?.attachments.map(attachedPdf)??[])])
+  const [files,setFiles]=useState<(Item|undefined)[]>(()=>restored?.attachments.map(attachedPdf)??[])
   const [storageError,setStorageError]=useState(restoreFailed?'无法读取本地对话记录，本次对话暂不保存。':'')
   const wordApproval=window.eiagentDesktop?.wordApproval
   const pendingWordSaves=useRef(new Map<string,{id:string,position:number,confirm:(saved:Promise<boolean>)=>void}>())
@@ -148,11 +152,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   useEffect(()=>{
     if(!storage||restoreFailed)return
     const attachments:SavedPdf[]=[]
-    const indices=new Map(reports.map((_,i)=>[i,i]))
+    const indices=new Map<number,number>()
     files.forEach((file,i)=>{
       const attachment=file?.attachment
       if(!attachment)return
-      indices.set(i,reports.length+attachments.length)
+      indices.set(i,attachments.length)
       attachments.push(attachment)
     })
     const savedTasks=tasks.map(task=>({...task,messages:task.messages.map(message=>message.attachments
@@ -184,9 +188,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const [workspaceError,setWorkspaceError]=useState('')
   const [choosingWorkspace,setChoosingWorkspace]=useState(false)
   const [importingWorkspace,setImportingWorkspace]=useState(false)
-  const [workspaceImportKind,setWorkspaceImportKind]=useState<WorkspaceImportKind>('draft')
+  const [workspaceImportKind,setWorkspaceImportKind]=useState<WorkspaceImportKind>('mixed')
   const [workspaceImportNotice,setWorkspaceImportNotice]=useState('')
   const [workspaceTreeVersion,setWorkspaceTreeVersion]=useState(0)
+  const [workspaceReveal,setWorkspaceReveal]=useState<{path:string}>()
   const [documentPreviewVersion,setDocumentPreviewVersion]=useState(0)
   const documentPreviewPaths=useRef<string[]>([])
   const refreshWorkspace=useCallback((revision:number, paths:string[] | null)=>{
@@ -272,11 +277,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         :name==='browser_share'?`共享 ${access.browser?.page.origin} 的当前标签。网页读取结果会发送给当前模型供应商。切换标签、任务或网站时停止共享。`
         :name==='browser_read'?`读取 ${access.browser?.page.origin} 的当前网页，并将结果发送给当前模型供应商。`
         :name==='browser_action'?`在 ${access.browser?.page.origin} ${args.action==='type'?'填写':'点击'}「${target||'网页控件'}」。${args.action==='type'?'\n填写内容 '+String(args.text??''):''}`
-        :isOfficeTool(name)?isOfficeWrite(name)?`生成待审副本 ${String(args.output)}${args.source?'，来源 '+args.source:''}。保留后另存到工作区。`:
+        :isOfficeTool(name)?isOfficeWrite(name)?`生成待审副本${args.source?'，来源 '+args.source:''}。保留后保存到交付文档/${args.delivery_folder?args.delivery_folder+'/':''}${String(args.output)}。`:
           `读取 ${String(args.source??'当前任务的待审副本')}${args.range?' 的 '+args.range:''}${args.page?' 第 '+args.page+' 页':''}，并将读取结果发送给供应商。`
         :name==='open_document'?'将 '+String(args.path)+' 的副本设为工作稿，并保留切换前的工作稿'
         :name==='read_document'?'读取'+(args.previous===true?'切换前的':'当前')+'工作稿并发送正文给供应商'
-        :name==='generate_image'?'将以下提示词发送给 '+access.image?.service+'，生成图片后保存到工作区。\n'+String(args.prompt??'')
+        :name==='generate_image'?'将以下提示词发送给 '+access.image?.service+'，生成图片后保存到交付文档/'+String(args.delivery_folder??'图片')+'。\n'+String(args.prompt??'')
         :name==='write_text'?'为 '+access.output?.name+' 生成待审内容，保留后写入。\n'+String(args.text??''):name==='read_text'?'读取并发送给供应商：'+String(args.path):name==='list_files'?'发送工作空间文件列表给供应商 · '+String(args.directory??'根目录'):name==='clock'?'获取本机当前日期和时间':JSON.stringify(args)
       const cancel=()=>finish(false)
       function finish(ok:boolean){
@@ -292,6 +297,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const activateWorkspace=useCallback((selected:WorkspaceDirectory)=>{
     applyRights(policy(currentRights.current.mode,selected))
     setWorkspace(previous=>({directory:selected,revision:(previous?.revision??0)+1}))
+    setWorkspaceReveal(undefined)
     setFolder(true)
     setWorkspaceImportNotice('')
   },[applyRights])
@@ -335,12 +341,12 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       setWorkspaceError('无法打开工作空间')
     }
   }
-  async function importWorkspaceItems(){
+  async function importWorkspaceItems(files?:File[]){
     if(!workspace?.directory.importItems||importingWorkspace||choosingWorkspace)return
     setImportingWorkspace(true)
     setWorkspaceImportNotice('')
     try{
-      const result=await workspace.directory.importItems(workspaceImportKind)
+      const result=await workspace.directory.importItems(files?'mixed':workspaceImportKind,files)
       if(!result)return
       if(result.imported.length){
         setWorkspaceTreeVersion(version=>version+1)
@@ -367,6 +373,47 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     const id=files.length
     setFiles([...files,{name:file.name,source:file,workspacePath,url:''}])
     open(id)
+  }
+  const previewFileLink=useRef(previewWorkspaceFile)
+  const fileLinkRequest=useRef(0)
+  const [fileLinkError,setFileLinkError]=useState('')
+  React.useLayoutEffect(()=>{previewFileLink.current=previewWorkspaceFile})
+  React.useLayoutEffect(()=>{
+    fileLinkRequest.current++
+    setFileLinkError('')
+  },[task.id,workspace?.directory])
+  function revealWorkspacePath(path:string){
+    show(0,true)
+    setFolder(true)
+    setWorkspaceReveal({path})
+  }
+  function openWorkspaceFolder(reference:WorkspaceFileReference){
+    fileLinkRequest.current++
+    const directory=currentRights.current.workspace
+    if(directory&&workspaceIdentity(directory)===reference.workspace){
+      setFileLinkError('')
+      revealWorkspacePath(reference.path)
+    }
+  }
+  async function openWorkspaceReference(reference:WorkspaceFileReference){
+    const request=++fileLinkRequest.current
+    const directory=currentRights.current.workspace
+    setFileLinkError('')
+    if(!directory||workspaceIdentity(directory)!==reference.workspace){
+      setFileLinkError('请切换到文件所属的工作区后重试。')
+      return
+    }
+    const current=()=>request===fileLinkRequest.current&&currentRights.current.workspace===directory
+    try{
+      const file=await workspaceFileEntry(directory,reference.path)
+      if(!file)throw Error('文件不存在')
+      if(current()){
+        revealWorkspacePath(reference.path)
+        previewFileLink.current(file,reference.path)
+      }
+    }catch{
+      if(current())setFileLinkError('文件已移动、删除或无法读取：'+reference.path)
+    }
   }
   async function previewGeneratedImage(image:{workspace:string,path:string}){
     const directory=workspace?.directory
@@ -577,17 +624,16 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     const text=task.draft.trim()
     const pastedImages=task.draftImages
     if((!text&&!pastedImages?.length)||pending)return
-    if(provider&&text==='/compact'&&!pastedImages?.length)return void compactContext(true)
-    if(pastedImages?.length&&!provider){
+    if(!provider){
       setSettings(true)
       return
     }
+    if(text==='/compact'&&!pastedImages?.length)return void compactContext(true)
     setPasteError(undefined)
     const messages:Message[]=[...task.messages,{text,user:true,pastedImages}]
     const patch={draft:'',draftImages:undefined,
-      name:task.messages.length||task.named?task.name:Array.from(text).slice(0,20).join('')||'图片对话'}
-    if(provider) return void generate(messages,messages.length,patch)
-    update({...patch,messages:[...messages,{text:'这里是工作台的示例回复。你可以打开下面的报告，在右侧查看页面并继续提问。',user:false,attachments:[0,1]}]})
+      name:task.named||task.messages.some(message=>!message.removedSample)?task.name:Array.from(text).slice(0,20).join('')||'图片对话'}
+    void generate(messages,messages.length,patch)
   }
   function retry(position:number) {
     if (!provider) {
@@ -617,9 +663,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     const attempt:ExecutionAttempt={startedAt:interrupted?.startedAt??Date.now(),status:'running',
       stage:recovery?'正在恢复 Word 审批':'等待模型响应',tools:interrupted?.tools??[]}
     const waiting:Message={text:'',user:false,working:true,
+      replyWorkspace:startingDirectory?workspaceIdentity(startingDirectory):undefined,
       executions:[...(interrupted?executions.slice(0,-1):executions),attempt],
       wordApprovalId:checkpointId,
       images:messages[position]?.images,documentComparisons:messages[position]?.documentComparisons,
+      workspaceOutputs:messages[position]?.workspaceOutputs,
       reviewedDocument:messages[position]?.reviewedDocument,reviewedDocuments:messages[position]?.reviewedDocuments,
       reviewedFiles:messages[position]?.reviewedFiles}
     const next=[...messages]
@@ -703,7 +751,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
             if(revised||expected!==selectionDraft||!next.proposal||documents.current.get(id)!==currentDraft){
               throw Error('审阅建议已更改，请重新选择文字')
             }
-            const work={...selectedWork,proposal:{...next.proposal,before:selected.before,replyIndex:position}}
+            const work={...selectedWork,proposal:{...next.proposal,before:selected.before,destination:selected.destination,replyIndex:position}}
             commitDocument(selectedWork===currentDraft ? {...currentDraft,...work}
               : {...currentDraft,other:currentDraft.other?.map(item=>item===selectedWork?work:item)})
             revised=true
@@ -724,22 +772,30 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       type DocumentJob={
         directory:WorkspaceDirectory,before:DocumentSnapshot,after?:DocumentSnapshot,
         sources:Map<string,string>,created:Set<string>,observed:Set<string>,missing:string[],finished:boolean,
-        capture?:Promise<void>,
+        outputs:Set<string>,capture?:Promise<void>,
       }
       const documentJobs=new Map<string,DocumentJob>()
       const observedDocuments=new WeakMap<WorkspaceDirectory,Set<string>>()
       async function publishDocumentChanges(job:DocumentJob){
-        if(!job.after)return []
-        const comparisons=await documentComparisons(job.before,job.after,job.sources,job.created,job.observed)
+        const {after}=job
+        if(!after)return []
+        const comparisons=await documentComparisons(job.before,after,job.sources,job.created,job.observed)
         job.missing=comparisons.filter(entry=>!entry.before).map(entry=>entry.path)
-        if(comparisons.length||job.created.size)change(message=>{
+        const outputPaths=new Set([...job.created].filter(path=>after.has(path)))
+        for(const entry of comparisons)outputPaths.add(entry.path)
+        for(const path of job.outputs){
+          if(await workspaceFileEntry(job.directory,path).catch(()=>undefined))outputPaths.add(path)
+        }
+        const identity=workspaceIdentity(job.directory)
+        const references=[...outputPaths].map(path=>({workspace:identity,path}))
+        if(comparisons.length||job.created.size||references.length)change(message=>{
           const edits=new Map(message.documentComparisons?.map(entry=>[entry.path,entry]))
           for(const path of job.created)if(edits.get(path)?.before===undefined)edits.delete(path)
           for(const entry of comparisons){
             const previous=edits.get(entry.path)
             edits.set(entry.path,previous?{...entry,id:previous.id,before:previous.before??entry.before}:entry)
           }
-          return {...message,documentComparisons:[...edits.values()]}
+          return recordWorkspaceOutputs({...message,documentComparisons:[...edits.values()]},references)
         })
         return comparisons.map(entry=>({path:entry.path,review:entry.before?'已附文档前后对比':'缺少原稿。用 process_status 补报 document_versions'}))
       }
@@ -764,9 +820,16 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         }
         const path=name==='write_file'?workspaceRelativePath(args.path):undefined
         if(path&&/\.(docx|pdf)$/i.test(path))throw Error('请使用文档迭代工具，或通过程序指定迭代前后的文件路径。')
-        if(name!=='run_program'&&(!path||!isComparableDocument(path)))return bridge.code(desktopId,name,args)
+        if(path&&!isComparableDocument(path)){
+          const result=await bridge.code(desktopId,name,args)
+          change(message=>recordWorkspaceOutputs(message,[{workspace:workspaceIdentity(directory),path}]))
+          return result
+        }
         const sources=documentPaths(args.document_versions)
         const created=newDocumentPaths(args.new_documents,sources)
+        const requestedOutputs=args.output_files??[]
+        if(!Array.isArray(requestedOutputs)||requestedOutputs.length>50)throw Error('output_files 需要最多 50 个工作区相对路径')
+        const outputs=new Set(requestedOutputs.map(workspaceRelativePath))
         const before=await captureDocuments(directory,signal,path?[path]:undefined)
         const declaredPaths=new Set([...sources.keys(),...sources.values(),...created])
         const unstored=[...declaredPaths].filter(path=>!before.has(path))
@@ -774,8 +837,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         verifyDocumentPaths(before,sources,created)
         checkAuthorization()
         const result=await bridge.code(desktopId,name,args) as ProgramResult
+        if(path)change(message=>recordWorkspaceOutputs(message,[{workspace:workspaceIdentity(directory),path}]))
         if(path&&!before.has(path))created.add(path)
-        const job:DocumentJob={directory,before,sources,created,observed:new Set(observedDocuments.get(directory)),missing:[],finished:false}
+        const job:DocumentJob={directory,before,sources,created,outputs,observed:new Set(observedDocuments.get(directory)),missing:[],finished:false}
         if(result.id)documentJobs.set(result.id,job)
         job.capture=(async ()=>{
           let state=result
@@ -875,6 +939,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
               },
             }:undefined)
           documentRights={...accessPolicy,runCode:directory?.desktopId?(name,args,signal,check)=>runCode(directory,name,args,signal,check):undefined,
+          referenceWorkspaceFiles:directory?paths=>{
+            if(!paths.length)return
+            const workspace=workspaceIdentity(directory)
+            change(message=>recordWorkspaceOutputs(message,paths.map(path=>({workspace,path}))))
+          }:undefined,
           observeDocument:directory?path=>{
             if(!isComparableDocument(path))return
             const observed=observedDocuments.get(directory)??new Set<string>()
@@ -1015,23 +1084,28 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       {workspace&&<button type="button" aria-label="刷新文件树" title="刷新文件树"
         onClick={()=>{setFolder(true);refreshWorkspace(workspace.revision,null)}}><RefreshCw/></button>}
     </div>
-    <button className="folder" aria-expanded={folder} onClick={()=>setFolder(!folder)}>
-      {folder?<ChevronDown/>:<ChevronRight/>}{folder?<FolderOpen/>:<Folder/>}<span>{workspace?.directory.name||'研究资料'}</span>
-    </button>
-    {folder && (workspace
-      ? <WorkspaceTree key={workspace.revision} directory={workspace.directory} onOpen={previewWorkspaceFile} version={workspaceTreeVersion}/>
-      : <div className="tree">{files.map((f,i)=>f&&<button key={i} title={f.name} onClick={()=>open(i)}><FileText/><span>{f.name}</span></button>)}</div>)}
-    {workspace?.directory.importItems&&<div className="workspaceImport">
+    {workspace&&<button className="folder" aria-expanded={folder} onClick={()=>setFolder(!folder)}>
+      {folder?<ChevronDown/>:<ChevronRight/>}{folder?<FolderOpen/>:<Folder/>}<span>{workspace.directory.name}</span>
+    </button>}
+    {folder&&workspace&&<WorkspaceTree key={workspace.revision} directory={workspace.directory} version={workspaceTreeVersion} reveal={workspaceReveal}
+        onOpen={(file,path)=>{
+          fileLinkRequest.current++
+          setWorkspaceReveal({path})
+          previewWorkspaceFile(file,path)
+        }}/>}
+    {workspace?.directory.importItems&&<div className="workspaceImport" title="可将本地文件拖到这里逐个选择用途"
+      onDragOver={event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault()}}
+      onDrop={event=>{event.preventDefault();const files=Array.from(event.dataTransfer.files);if(files.length)void importWorkspaceItems(files)}}>
       <select aria-label="导入类型" value={workspaceImportKind} disabled={importingWorkspace||choosingWorkspace}
         onChange={event=>setWorkspaceImportKind(event.target.value as WorkspaceImportKind)}>
-        <option value="draft">文档底稿</option><option value="template">模板</option>
+        <option value="mixed">逐个选择用途</option><option value="draft">文档底稿</option><option value="template">模板</option>
         <option value="reference">参考资料</option><option value="library">本地开源库</option>
       </select>
       <button type="button" disabled={importingWorkspace||choosingWorkspace}
         onClick={()=>void importWorkspaceItems()}>{importingWorkspace?'正在导入…':'导入到工作空间'}</button>
       {workspaceImportNotice&&<small role="status">{workspaceImportNotice}</small>}
     </div>}
-    <button className="local" disabled={choosingWorkspace||importingWorkspace} onClick={()=>void chooseWorkspace()}><Monitor/>更改工作空间</button>
+    <button className="local" disabled={choosingWorkspace||importingWorkspace} onClick={()=>void chooseWorkspace()}><Monitor/>{workspace?'更改工作空间':'选择工作空间'}</button>
     {workspaceError&&<small role="alert">{workspaceError}</small>}
     <input hidden ref={el=>{directory.current=el;el?.setAttribute('webkitdirectory','')}} type="file" onChange={e=>{
       const entries=Array.from(e.target.files||[])
@@ -1048,9 +1122,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     approvals.forEach(a=>a.finish(false))
     applyRights(policy(e.target.value as Mode,rights.workspace,e.target.value==='只读'?undefined:rights.output))
   }}>{modes.map(mode=><option key={mode}>{mode}</option>)}</select>
-  const lastReplyIndex=task.messages.reduce((last,message,index)=>message.user?last:index,-1)
+  const lastReplyIndex=task.messages.reduce((last,message,index)=>message.user||message.removedSample?last:index,-1)
   const pendingDocuments=[task.document,...(task.document?.other??[])].flatMap(work=>work?.proposal
-    ? [{proposal:work.proposal,path:work.source?.path,position:work.proposal.replyIndex??lastReplyIndex}]
+    ? [{proposal:work.proposal,path:work.source?.path??work.proposal.destination?.path,position:work.proposal.replyIndex??lastReplyIndex}]
     : [])
   const activeReview=pendingDocuments.find(entry=>entry.proposal===selectedProposal)??pendingDocuments[0]
   function reviseDocument(proposal:DocumentProposal,text:string,instruction:string,original:boolean){
@@ -1078,7 +1152,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   function openComparison(comparison:DocumentComparison){
     openDocumentReview()
     setSelectedComparison(comparison)
-    if(comparison.before&&!comparison.review&&!comparison.reviewed){
+    if(comparison.before&&!comparison.review&&!comparison.reviewed&&!comparison.finalOutcome){
       recordComparisonReview(comparison,{outcome:'viewed',decisions:{}})
     }
   }
@@ -1111,32 +1185,66 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     openComparison(comparison)
     return true
   }
-  async function decideDocument(entry:typeof activeReview,apply:boolean,reviewed?:File){
+  async function decideDocument(entry:typeof activeReview,apply:boolean,reviewed?:File,outcome:DocumentReviewOutcome=apply?'accepted':'rejected'){
     const id=task.id
-    const draft=documents.current.get(id)
-    if(!entry||!draft)return
+    let draft=documents.current.get(id)
+    if(!entry||!draft||savingDocuments.current.has(entry.proposal))return
     const {proposal,path,position}=entry
-    const work=[draft,...(draft.other??[])].find(candidate=>candidate.proposal===proposal)
+    const findWork=(draft:DocumentDraft)=>[draft,...(draft.other??[])].find(candidate=>candidate.proposal===proposal)
+    let work=findWork(draft)
     if(!work)return
     setDocumentError('')
-    let checked=work
-    if(apply&&work.source){
+    let source=work.source
+    const file=reviewed??proposal.after
+    const target=proposal.destination??(source?.delivery?source:undefined)
+    if(apply&&(source||proposal.destination)){
+      savingDocuments.current.add(proposal)
       try{
         const directory=currentRights.current.workspace
-        checked=await latestDocumentWork(work,directory)
-        if(directory!==currentRights.current.workspace)throw Error('工作区已切换，请重新审阅')
-        if(checked.file!==work.file)throw Error('磁盘文件已修改。请放弃这份旧建议，再基于最新文档生成建议。')
+        if(source){
+          const checked=await latestDocumentWork(work,directory)
+          if(directory!==currentRights.current.workspace)throw Error('工作区已切换，请重新审阅')
+          if(checked.file!==work.file||target&&checked.source?.revision!==source.revision){
+            throw Error('磁盘文件已修改。请放弃这份旧建议，再基于最新文档生成建议。')
+          }
+          source=checked.source
+        }
+        if(target){
+          const saveDocument=window.eiagentDesktop?.workspace.saveDocument
+          if(!saveDocument||!directory?.desktopId||workspaceIdentity(directory)!==target.workspace){
+            throw Error('请切回生成文档的工作区后再保留')
+          }
+          const parts=target.path.split('/')
+          if(parts[0]!=='交付文档'||parts.length>3||parts.at(-1)!==file.name||target.delivery&&!target.revision){
+            throw Error('交付路径或文件版本已变化，请重新读取工作稿')
+          }
+          const bytes=await file.arrayBuffer()
+          const revision=await documentRevision(bytes)
+          if(currentRights.current.workspace!==directory)throw Error('工作区已切换，请重新审阅')
+          if(currentRights.current.mode==='只读')throw Error('当前权限为只读，无法保存')
+          const current=documents.current.get(id)
+          if(!current||!findWork(current))return
+          const savedPath=await saveDocument(directory.desktopId,parts.slice(1).join('/'),bytes,target.revision)
+          source={workspace:target.workspace,path:savedPath,revision,delivery:true}
+          if(workspace&&currentRights.current.workspace===directory)refreshWorkspace(workspace.revision,[savedPath])
+          draft=documents.current.get(id)
+          work=draft&&findWork(draft)
+          if(!draft||!work)return
+        }
       }catch(error){
-        setDocumentError(error instanceof Error?error.message:'无法检查磁盘文档')
+        setDocumentError(error instanceof Error?error.message:'无法处理工作区文档')
         return
+      }finally{
+        savingDocuments.current.delete(proposal)
       }
     }
     if(documents.current.get(id)!==draft)return
-    const reviewedDocument={file:reviewed??proposal.after,applied:apply,path,source:checked.source}
+    const reviewedDocument={file,applied:apply,path,source,outcome}
+    const delivered=apply&&target&&source?[source]:[]
     const comparison:DocumentComparison|undefined=work.file||documentFormat(proposal.after.name)==='docx'?{
-      id:crypto.randomUUID(),path:path??proposal.after.name,before:proposal.before,after:reviewedDocument.file,reviewed:true,
+      id:crypto.randomUUID(),path:path??proposal.after.name,before:proposal.before,after:reviewedDocument.file,finalOutcome:outcome,
     }:undefined
-    const resolved={...checked,file:apply?reviewedDocument.file:work.file,proposal:undefined}
+    const resolved={...work,source,file:apply?reviewedDocument.file:work.file,proposal:undefined}
     const document=work===draft
       ? {...draft,...resolved}
       : {...draft,other:draft.other?.map(candidate=>candidate===work?resolved:candidate)
@@ -1144,16 +1252,16 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     documents.current.set(id,document)
     setTasks(current=>current.map(item=>item.id===id?{...item,document,
       messages:position===-1
-        ? [...item.messages,{text:'',user:false,reviewedDocument,documentComparisons:comparison?[comparison]:undefined}]
-        : item.messages.map((message,index)=>index===position?{...message,reviewedDocument:undefined,
+        ? [...item.messages,recordWorkspaceOutputs({text:'',user:false,reviewedDocument,documentComparisons:comparison?[comparison]:undefined},delivered)]
+        : item.messages.map((message,index)=>index===position?recordWorkspaceOutputs({...message,reviewedDocument:undefined,
           documentComparisons:comparison?[...(message.documentComparisons??[]),comparison]:message.documentComparisons,
-          reviewedDocuments:[...(message.reviewedDocuments??(message.reviewedDocument?[message.reviewedDocument]:[])),reviewedDocument]}:message)}:item))
+          reviewedDocuments:[...(message.reviewedDocuments??(message.reviewedDocument?[message.reviewedDocument]:[])),reviewedDocument]},delivered):message)}:item))
   }
-  function recordFileReview(taskId:string,position:number,id:string,name:string,outcome:ReviewedFile['outcome']){
+  function recordFileReview(taskId:string,position:number,id:string,name:string,outcome:ReviewedFile['outcome'],saved?:WorkspaceFileReference){
     setTasks(current=>current.map(item=>item.id!==taskId?item:{...item,
-      messages:item.messages.map((message,index)=>index!==position?message:{...message,
+      messages:item.messages.map((message,index)=>index!==position?message:recordWorkspaceOutputs({...message,
         reviewedFiles:[...(message.reviewedFiles??[]).filter(entry=>entry.id!==id),{id,name,outcome}],
-      }),
+      },saved?[saved]:[])),
     }))
   }
   async function decideText(edit:TextEdit,apply:boolean){
@@ -1195,7 +1303,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       key:edit.id,name:edit.file.name,open:undefined,decide:(apply:boolean)=>decideText(edit,apply),
     })),
     ...(officeEdits[task.id]??[]).map(edit=>({
-      key:edit.id,name:edit.name,summary:edit.changes,open:()=>void reviewOffice(edit),decide:(apply:boolean)=>reviewOffice(edit,apply),
+      key:edit.id,name:edit.path,summary:edit.changes,open:()=>void reviewOffice(edit),decide:(apply:boolean)=>reviewOffice(edit,apply),
     })),
   ]
   async function reviewOffice(edit:OfficeEdit,keep?:boolean){
@@ -1221,7 +1329,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     try{
       await officeBridge(edit.desktopId,id,keep===undefined?'preview':'decide',{proposal:edit.id,keep})
       if(keep!==undefined){
-        recordFileReview(id,edit.position,edit.id,edit.name,keep?'已保留':'已撤销')
+        recordFileReview(id,edit.position,edit.id,edit.path,keep?'已保留':'已撤销',keep?{workspace:edit.workspace,path:edit.path}:undefined)
         setOfficeEdits(previous=>({...previous,[id]:(previous[id]??[]).filter(entry=>entry!==edit)}))
         if(tab>=0){
           setFiles(current=>current.map((file,index)=>index===tab?undefined:file))
@@ -1244,27 +1352,37 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     <span className="fileicon"><FileText/></span>
     <span className="documentReviewEntryDetails">
       <b id={detailId+'-name'} title={path}>{path??file.name}</b>
-      <small><span id={detailId+'-status'}>{applied===undefined?status:<><span className="reviewedMark">已审阅</span> · {status}</>}</span> · <span className="documentReviewEntryAction">{label}</span></small>
+      <small><span id={detailId+'-status'}>{applied===undefined?status:<>{reviewMark(entry?.outcome)} · {status}</>}</span> · <span className="documentReviewEntryAction">{label}</span></small>
     </span>
     <ChevronRight/>
   </button>
+  }
+  function reviewMark(outcome?:ComparisonReview['outcome']){
+    return <span className="reviewedMark" data-outcome={outcome}>
+      {outcome?{accepted:'全部接受',partial:'部分接受',rejected:'全部拒绝',viewed:'已查看'}[outcome]:'已审阅'}
+    </span>
   }
   function pendingEntries(position:number){
     return pendingDocuments.filter(entry=>entry.position===position).map(({proposal,path})=>
       documentEntry(proposal.after,'document-pending-'+(proposal.id??'legacy'),path,proposal))
   }
+  const replyFiles=React.useMemo(()=>indexReplyFiles(task.messages.flatMap((message,position)=>
+    [...message.workspaceOutputs??[],...message.images??[]].map(file=>({...file,position})))),[task.messages])
   const chat=<section className="chat">
     <div className="panehead"><MessageSquare/><strong>对话</strong>{closeButton(1)}</div>
     <div className="messages">
       <h1>{task.name}</h1>
-      {task.messages.map((message,position)=><div key={task.id+':'+position} className={message.user?'user':'reply'}>
+      {task.messages.map((message,position)=>!message.removedSample&&<div key={task.id+':'+position} className={message.user?'user':'reply'}>
         <ReplyActivity message={message}/>
-        {message.user?(message.text&&<p>{message.text}</p>):<ReplyMarkdown text={message.text} onOpen={openWeb}/>}
+        {message.user?(message.text&&<p>{message.text}</p>):<ReplyMarkdown text={message.text} onOpen={openWeb}
+          onOpenFile={openWorkspaceReference} onOpenFolder={openWorkspaceFolder} files={replyFiles} position={position}
+          directory={message.working?undefined:workspace?.directory} replyWorkspace={message.replyWorkspace}
+          workspaceVersion={workspaceTreeVersion}/>}
         {message.pastedImages&&<ChatImages files={message.pastedImages}/>}
         {message.attachments?.map(id=>{
           const file=files[id]
           return file&&<button key={id} className="attachment" onClick={()=>open(id)}>
-            <span className="fileicon"><FileText/></span><span><b>{file.name}</b><small>PDF 文档{id<2?' · 2 页':''}</small></span><ArrowUpRight/>
+            <span className="fileicon"><FileText/></span><span><b>{file.name}</b><small>PDF 文档</small></span><ArrowUpRight/>
           </button>
         })}
         {pendingEntries(position)}
@@ -1276,9 +1394,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
             <span className="fileicon"><FileText/></span>
             <span className="documentReviewEntryDetails">
               <b><span className="documentReviewEntryDirectory">{comparison.path.slice(0,comparison.path.lastIndexOf('/')+1)}</span>{comparison.path.split('/').at(-1)}</b>
-              <small>{comparison.review?<span className="reviewedMark" data-outcome={comparison.review.outcome}>
-                {{accepted:'全部接受',partial:'部分处理',rejected:'全部拒绝',viewed:'已查看'}[comparison.review.outcome]}
-              </span>:comparison.reviewed?<span className="reviewedMark" data-outcome="viewed">已审阅</span>:comparison.before?'查看文档前后对比':'补选迭代前文档'}</small>
+              <small>{comparison.finalOutcome?reviewMark(comparison.finalOutcome):comparison.review
+                ? comparison.review.outcome==='partial'?<span className="reviewedMark" data-outcome="partial">部分处理</span>:reviewMark(comparison.review.outcome)
+                :comparison.reviewed?<span className="reviewedMark" data-outcome="viewed">已审阅</span>:comparison.before?'查看文档前后对比':'补选迭代前文档'}</small>
             </span><ChevronRight/>
           </button>)}
         </div>}
@@ -1295,7 +1413,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         {message.reviewedFiles?.map(entry=><div key={entry.id} className="attachment reviewedFile" role="group" aria-label="已审阅文件">
           <span className="fileicon"><FileText/></span>
           <span className="documentReviewEntryDetails"><b>{entry.name}</b>
-            <small><span className="reviewedMark">已审阅</span> · {entry.outcome}</small>
+            <small><span className="reviewedMark" data-outcome={entry.outcome==='已撤销'||entry.outcome==='已拒绝写入'?'rejected':'accepted'}>已审阅</span> · {entry.outcome}</small>
           </span>
         </div>)}
         {!message.user&&<div className="replyActions">
@@ -1326,6 +1444,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
       {permissionError&&<small role="alert" className="composerNotice">{permissionError}</small>}
       {documentError&&<small role="alert" className="composerNotice">{documentError}</small>}
+      {fileLinkError&&<small role="alert" className="composerNotice">{fileLinkError}</small>}
       {contextNotice?.text&&<small role={contextNotice.error?'alert':'status'} className="composerNotice">{contextNotice.text}</small>}
       <div className="composerToolbar">
         <div className="composerControls">
@@ -1358,7 +1477,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
               {user:true,text:task.draft,pastedImages:task.draftImages}]),rights,summary?.text)}
             lastUsage={latestUsage?.provider===provider.id&&latestUsage.model===provider.model?latestUsage.tokens:undefined}
             canCompact={canCompact} compact={()=>void compactContext()}/></ModelControls>
-          :<span className="demoMode"><small>示例模式</small><button onClick={()=>setSettings(true)}>配置模型</button></span>}
+          :<span className="demoMode"><button onClick={()=>setSettings(true)}>配置模型</button></span>}
         </div>
         {pending
           ? <button className="send" aria-label="停止生成" title="停止生成" onClick={()=>requests.current.get(task.id)?.abort()}><Square size={13} fill="currentColor"/></button>
@@ -1462,14 +1581,14 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     {taskAction&&actionTask&&<TaskDialog action={taskAction.action} name={actionTask.name} onConfirm={confirmTaskAction} onClose={()=>setTaskAction(undefined)}/>}
     {iterationOpen&&<DocumentIteration key={task.id} draftSource={iterationSource} reviewedFile={reviewedEntry?.file} reviewedSource={reviewedSource}
       comparison={selectedComparison} selectComparisonFiles={selectComparisonFiles}
-      onComparisonReview={selectedComparison
+      onComparisonReview={selectedComparison&&!selectedComparison.finalOutcome
         &&task.messages.some(message=>message.documentComparisons?.some(entry=>entry.id===selectedComparison.id))
         ?review=>recordComparisonReview(selectedComparison,review):undefined}
       review={activeReview?.proposal} reviewOptions={pendingDocuments} selectReview={setSelectedProposal}
       pending={pending} error={documentError} returnToChat={returnToChat}
       close={()=>{setIterationOpen(false);setReviewedEntry(undefined);setSelectedProposal(undefined);setSelectedComparison(undefined);setDocumentError('')}} importFile={()=>documentInput.current?.click()}
       openLink={openWeb}
-      revise={reviseDocument} decide={(apply,reviewed)=>decideDocument(activeReview,apply,reviewed)}/>}
+      revise={reviseDocument} decide={(apply,reviewed,outcome)=>decideDocument(activeReview,apply,reviewed,outcome)}/>}
     <main>
       <PanelGroup className="workspaceLayout" key={revision} direction="horizontal" onLayout={remember}>
         {[sidebar,chat,preview].map((content,i)=>visible[i]&&<Fragment key={i}>

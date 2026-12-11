@@ -7,7 +7,13 @@ try {
   const button = (name, scope = page) => scope.getByRole('button', {name, exact: true})
   const taskRow = name => page.locator('.tasklist > div').filter({has: button(name)})
   const field = name => page.getByLabel(name, {exact: true})
-  const openSample = () => button('睡眠干预效果报告.pdf', page.locator('aside')).click()
+  const openSample = async () => {
+    const fixtureFolder = button('fixtures', page.locator('aside'))
+    if (!await fixtureFolder.isVisible()) await page.locator('input[webkitdirectory]').setInputFiles('tests')
+    if (await fixtureFolder.getAttribute('aria-expanded') === 'false') await fixtureFolder.click()
+    await button('sleep.pdf', page.locator('aside')).click()
+    await page.locator('.pdfPage canvas[data-ready=true]').first().waitFor({timeout:20000})
+  }
   const pdfEngineRequests = []
   page.on('request', request => {
     if (/\/(?:pdfDocument|pdf\.worker)[.-]/.test(new URL(request.url()).pathname)) {
@@ -26,7 +32,7 @@ try {
   await expect(page.getByText('从左侧文件栏选择文件，或打开对话中的附件。')).toBeVisible()
   await expect(page.locator('.pdfPage')).toHaveCount(0)
   assert.equal(pdfEngineRequests.length, 0)
-  await expect(page.getByText('示例模式', {exact: true})).toBeVisible()
+  await expect(button('配置模型')).toBeVisible()
   await expect(page.locator('.composer .send')).toHaveCSS('background-color', 'rgb(163, 71, 47)')
   await expect(page.locator('.composer')).toHaveCSS('backdrop-filter','none')
   for (const legacyTheme of ['light', 'warm', 'dark']) {
@@ -88,7 +94,7 @@ try {
     await expect(page.locator(pane)).toHaveCSS('border-top-width', '1px')
   }
   await expect(page.locator('.composer .send')).toHaveCSS('border-top-left-radius', '6px')
-  await button('关闭 睡眠干预效果报告.pdf').click()
+  await button('关闭 sleep.pdf').click()
   await expect(page.getByText('从左侧文件栏选择文件，或打开对话中的附件。')).toBeVisible()
 
   await button('配置模型').click()
@@ -129,11 +135,15 @@ try {
   const markdown = ['**原样复制**', '- 第二行有 `snake.py`', '```\n' + command + '\n```', '```python\n' + code + '\n```'].join('\n\n')
   let attempts = 0
   await page.route('https://provider.example/v1/chat/completions', async route => {
-    assert.deepEqual(route.request().postDataJSON().messages, [{role: 'user', content: original}])
+    const messages = route.request().postDataJSON().messages.filter(message => message.role !== 'system')
+    assert.deepEqual(messages, [{role: 'user', content: original}])
     if (++attempts === 1) await route.fulfill({status: 503})
     else await route.fulfill({json: {choices: [{message: {content: markdown}}]}})
   })
 
+  await button('重命名任务', taskRow('新任务')).click()
+  await field('任务名称').fill('测试占位任务')
+  await button('保存名称').click()
   await button('新建任务').click()
   await button('重命名任务', taskRow('新任务')).click()
   await field('任务名称').fill('研究笔记')
@@ -197,7 +207,7 @@ try {
   await expect(activity).toHaveJSProperty('open',true)
   await activity.locator('summary').click()
   await expect(activity).toHaveJSProperty('open',false)
-  await button('删除任务', taskRow('多中心睡眠干预研究')).click()
+  await button('删除任务', taskRow('测试占位任务')).click()
   await button('确认删除').click()
   finishReply()
   await expect(page.getByText('继续生成成功', {exact: true})).toBeVisible()

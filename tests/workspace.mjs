@@ -17,7 +17,10 @@ try {
   const page = await browser.newPage({viewport:{width:1440,height:900}})
   await page.goto('http://127.0.0.1:5173')
   const ready = () => page.locator('canvas[data-ready="true"]').first().waitFor()
-  await page.locator('aside').getByRole('button', {name: '睡眠干预效果报告.pdf', exact: true}).click()
+  const attachmentInput = page.locator('input[accept*="application/pdf"]')
+  await attachmentInput.setInputFiles('tests/fixtures/sleep.pdf')
+  await attachmentInput.setInputFiles('tests/fixtures/methods.pdf')
+  await page.locator('.attachment').first().click()
   await ready()
   await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
   for (const handle of await page.getByRole('separator').all()) {
@@ -57,7 +60,7 @@ try {
   await page.locator('.attachment').nth(1).click()
   await ready()
   await expect(pageNumber).toHaveText('1 / 2')
-  await page.locator('.tab button').filter({hasText: '睡眠干预效果报告'}).click()
+  await page.getByRole('tab', {name: 'sleep.pdf', exact: true}).click()
   await expect(pageNumber).toHaveText('2 / 2')
   await expect.poll(() => paper.evaluate(el => el.scrollTop)).toBe(scrollTop)
 
@@ -90,9 +93,9 @@ try {
   await page.getByRole('button',{name:'下一页'}).click()
   await expect(pageNumber).toHaveText('2 / 2')
   await expect(paper.locator('canvas[data-page="2"][data-ready="true"]')).toBeInViewport()
-  await page.locator('input[webkitdirectory]').setInputFiles('public')
+  await page.locator('input[webkitdirectory]').setInputFiles('tests')
   const tree = page.locator('.tree')
-  const reports = tree.getByRole('button', {name: 'reports', exact: true})
+  const reports = tree.getByRole('button', {name: 'fixtures', exact: true})
   const methods = tree.getByRole('button', {name: 'methods.pdf', exact: true})
   await expect(reports).toHaveAttribute('aria-expanded', 'false')
   await expect(methods).toHaveCount(0)
@@ -153,19 +156,20 @@ try {
   }, docxBytes)
   let showPdf
   const waitForPdf = new Promise(resolve => { showPdf = resolve })
-  await lazy.route('**/reports/sleep.pdf', async route => {
+  await lazy.route('**/src/pdfDocument.ts', async route => {
     await waitForPdf
     await route.continue()
   })
   try {
     await lazy.goto('http://127.0.0.1:5173')
-    await lazy.locator('aside').getByRole('button', {name: '睡眠干预效果报告.pdf', exact: true}).click()
+    await lazy.locator('input[accept*="application/pdf"]').setInputFiles('tests/fixtures/sleep.pdf')
+    await lazy.locator('.attachment').click()
     await expect(lazy.getByText('正在加载 PDF…', {exact: true})).toBeVisible()
   } finally {
     showPdf()
   }
   await expect(lazy.getByText('正在加载 PDF…', {exact: true})).toHaveCount(0)
-  await lazy.getByRole('button', {name: '更改工作空间'}).click()
+  await lazy.getByRole('button', {name: '选择工作空间'}).click()
   try {
     await expect(lazy.getByText('正在读取工作空间…', {exact: true})).toBeVisible()
   } finally {

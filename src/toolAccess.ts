@@ -10,6 +10,7 @@ export type ToolName=keyof typeof labels
 export type SearchMode='browser'|'provider'
 export type OutputFile=Pick<FileSystemFileHandle,'name'|'getFile'|'createWritable'>
 export const modes=["询问我","只读","AI 自行决定","全部同意"] as const
+export const workspaceInstructions='处理工作区文件时先按用途查找：引用来源先用 list_files 查看「参考资料」，并用 read_text 阅读相关资料；修改初稿先查「文档底稿」，参考资料和模板保留原件；查找或复用源码先看「代码」；查找交付稿先看「交付文档」；套用模板时查看「模板」。需要参考已有文件时，先读相关内容再创建。已知路径可直接读取，旧项目的已有文件可按原路径查找和维护。新建脚本和项目放在「代码」，新建交付稿和导出放在「交付文档」。同一项任务明确要求多份相关成果时，从第一份起统一使用简短的任务名称作为交付子目录，Word、Markdown、Excel、PPT 和图片工具传同一 delivery_folder，脚本使用相同输出路径。单份交付直接放在交付文档下。回答文件在哪里时，先用 list_files 核对工作区中的相关目录和文件，逐个列出匹配的文件。引用已交付或已核实的工作区文件时使用 Markdown 相对路径链接，例如 [实验报告.docx](./交付文档/实验报告.docx)，路径中的空格写为 %20。如果目录在工作区外，说明需先将它或其上级目录选为工作区。汇报实际状态，待审文件须注明保留后才保存。'
 export type Mode=typeof modes[number]
 type ImageAccess={skill:string, service:string, generate:(input:ImageRequest, signal:AbortSignal)=>Promise<string[]>}
 export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,office?:OfficeAccess):Access{
@@ -33,6 +34,7 @@ export type Access={mode:Mode,allowed:ToolName[],workspace?:WorkspaceDirectory,o
   withoutBrowser?:Access,
   openSearch?:(query:string,signal:AbortSignal,checkAuthorization:()=>void)=>Promise<boolean>,
   runCode?:(name:ToolName,args:Record<string,unknown>,signal:AbortSignal,checkAuthorization:()=>void)=>Promise<unknown>,
+  referenceWorkspaceFiles?:(paths:string[])=>void,
   observeDocument?:(path:string)=>void,
   stageText?:(file:OutputFile,text:string,checkAuthorization:()=>void)=>Promise<void>}
 export function withBrowserAccess(access:Access,browser:BrowserAccess):Access{
@@ -55,7 +57,7 @@ export function searchQuery(args:Record<string,unknown>){
   return query
 }
 const fields={...officeFields,...browserFields,browser_search:searchFields,provider_search:searchFields,write_file:{path:{type:'string',description:'工作区相对路径，支持新目录和任意文本扩展名'},text:{type:'string',description:'完整 UTF-8 文件内容，已有文件会被替换'}},run_program:{program:{type:'string',description:'可执行文件名或路径，如 py、python、git。Windows shell 内置命令可通过 powershell.exe 运行'},args:{type:'array',items:{type:'string'},description:'独立参数。程序在工作区根目录运行；运行时间较长时返回任务 ID，可查询输出或停止'}},process_status:{id:{type:'string'}},stop_program:{id:{type:'string'}},clock:{},calculate:{a:{type:'number'},b:{type:'number'},operator:{type:'string',enum:['+','-','*','/']}},list_files:{
-  directory:{type:'string',description:'从此工作区相对目录递归列出文件；省略时从工作区根目录开始'},
+  directory:{type:'string',description:'按用途指定工作区相对目录：参考资料、文档底稿、代码、交付文档或模板。省略时依这个顺序优先列出标准目录，再查找旧项目的其他位置'},
   format:{type:'string',description:'按扩展名筛选，例如 py、ts、md 或 docx'},
   contains:{type:'string',description:'按相对路径的片段筛选文件，不区分大小写，适用于文件名、扩展名或目录名'},
 },read_text:{
@@ -68,6 +70,7 @@ const fields={...officeFields,...browserFields,browser_search:searchFields,provi
 },open_document:{
   path:{type:'string',description:'工作区相对文件路径，例如 论文交付/论文.docx。支持 .docx 和 .md。切换时会检查磁盘文件是否更新，并保留各文件的待审建议'},
 },write_document:{
+  delivery_folder:{type:"string",description:"多份关联成果共用的任务子目录名，单份省略"},
   name:{type:'string',description:'新建时指定 .md 或 .docx 文件名，编辑时省略'},
   text:{type:'string',description:'Markdown 的完整正文。Word 新建时的正文，编辑时追加到正文末尾'},
   replacements:{type:'array',description:'仅限 Word。先读取段落。整段重写且 editable 为 true 时省略 match。局部修改、表格文字或保留混合格式时优先使用 match，要求 exactMatch 为 true。跨格式边界失败时，缩小匹配范围；无法保留原结构时，说明未完成的部分',
@@ -77,6 +80,7 @@ const fields={...officeFields,...browserFields,browser_search:searchFields,provi
       text:{type:'string',description:'新的整段正文或匹配位置的新文字'},
     },required:['paragraph','text'],additionalProperties:false}},
 },generate_image:{
+  delivery_folder:{type:"string",description:"关联交付文件的任务子目录名"},
   prompt:{type:'string',description:'发给图片服务的画面描述。只传入生成图片所需的内容'},
   name:{type:'string',description:'可选的文件名，不含目录和扩展名'},
 }}
@@ -96,11 +100,14 @@ export function definitions(access:Access){
     name==='provider_search'?'。需要联网检索公开资料时用此工具。它返回当前供应商的搜索摘要和来源。回答时引用来源链接。':
     name==='write_text'?'（为 '+access.output?.name+' 生成待审阅内容，用户保留后写入）':
     name==='read_document'?'。当前稿件关联工作区文件时会核对磁盘更新。Word 段落提供 editable（可整段替换）、exactMatch（可尝试原文精确替换）和 tableCell（位于表格单元格内）':
-    name==='write_document'?'。修改 Word 或 Markdown 正文时优先用此工具提交文档迭代，回复中会附前后对比。每轮编辑现有稿件前先用 read_document 确认当前内容和段落编号。':
-    name==='run_program'?'。修改或另存现有 Word、Markdown 或 PDF 时，必须用 document_versions 逐份指定迭代前后的工作区相对路径，包括另行导出的版本。真正新建的文档用 new_documents 标注，首次生成的 Word 会和空白稿对比。':
+    name==='write_document'?'。修改 Word 或 Markdown 正文时优先用此工具提交文档迭代，回复中会附前后对比。每轮编辑现有稿件前先用 read_document 确认当前内容和段落编号。请根据工具返回结果说明保留后的保存位置或范围，并注明还在待审。':
+    name==='write_file'?'。新建源码、脚本和项目放在代码/，交付文本放在交付文档/。维护已有项目文件时沿用其原路径。':
+    name==='run_program'?'。将新建交付稿和导出版本写到交付文档/。修改或另存现有 Word、Markdown 或 PDF 时，必须用 document_versions 逐份指定迭代前后的工作区相对路径，包括另行导出的版本。真正新建的文档用 new_documents 标注，首次生成的 Word 会和空白稿对比。其他交付文件用 output_files 标注，程序完成后核对实际文件。':
     name==='process_status'?'。查询程序状态。若 document_changes 提示缺少原稿，请用同一运行 ID 和 document_versions 补报迭代前后路径。':
-    name==='generate_image'?'。使用已配置的图片服务，在工作区「图片」目录保存结果并返回相对路径。'+(access.image?.skill?'\n用户导入的图片 Skill 指引：\n'+access.image.skill:''):
-    ''),parameters:{type:'object',properties:name==='run_program'||name==='process_status'?{...fields[name],...documentVersionFields}:fields[name],
+    name==='generate_image'?'。使用已配置的图片服务，在工作区「交付文档/图片」目录保存结果并返回相对路径。'+(access.image?.skill?'\n用户导入的图片 Skill 指引：\n'+access.image.skill:''):
+    ''),parameters:{type:'object',properties:name==='run_program'?{...fields[name],...documentVersionFields,
+      output_files:{type:'array',items:{type:'string'},maxItems:50,description:'程序要交付的其他文件的工作区相对路径，便于从对话打开预览'}}
+      :name==='process_status'?{...fields[name],...documentVersionFields}:fields[name],
       required:isOfficeTool(name)?officeRequired[name]:name==='browser_action'?['action']:name==='generate_image'?['prompt']:name==='read_text'?['path']:name==='list_files'||name==='read_document'||name==='write_document'?[]:Object.keys(fields[name]),additionalProperties:false}}}))
 }
 export async function executeTool(name:ToolName,args:Record<string,unknown>,access:Access,checkWriteAuthorization:()=>void,signal:AbortSignal){
@@ -134,7 +141,7 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
   }
   if(name==='generate_image'&&access.image){
     checkWriteAuthorization()
-    const paths=await access.image.generate({prompt:args.prompt,name:args.name},signal)
+    const paths=await access.image.generate({prompt:args.prompt,name:args.name,delivery_folder:args.delivery_folder},signal)
     return JSON.stringify({savedImages:paths})
   }
   if(name==='clock')return new Date().toString()
@@ -160,6 +167,8 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
       paths.push(path)
       if(paths.length===500)break
     }
+    checkWriteAuthorization()
+    access.referenceWorkspaceFiles?.(paths)
     return JSON.stringify(paths)
   }
   if(name==='read_text'){
@@ -168,7 +177,11 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
     checkWriteAuthorization()
     const result=await readFileText(file,args.path,args)
     checkWriteAuthorization()
-    if(!isAbsoluteFilePath(args.path))access.observeDocument?.(workspaceRelativePath(args.path))
+    if(!isAbsoluteFilePath(args.path)){
+      const path=workspaceRelativePath(args.path)
+      access.referenceWorkspaceFiles?.([path])
+      access.observeDocument?.(path)
+    }
     return result
   }
   if(isDocumentTool(name)){
@@ -178,8 +191,9 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
     if(name==='read_document'){
       const latest=args.previous!==true&&draft?await latestDocumentWork(draft,access.workspace):undefined
       const file=args.previous===true?draft?.previous:latest?.file
-      const description=file?await describeDocument(file)
-        :args.previous===true?'没有切换前的工作稿':'当前任务没有已应用的工作稿'
+      const destination=latest?.proposal?.destination
+      const description=file?await describeDocument(file,latest?.source?.path)
+        :args.previous===true?'没有切换前的工作稿':destination?'文档待审阅 · 保留后保存到 '+destination.path:'当前任务没有已应用的工作稿'
       checkWriteAuthorization()
       if(draft!==document.read())throw Error('工作稿已更改，请重新读取')
       if(args.previous!==true){
@@ -225,12 +239,20 @@ export async function executeTool(name:ToolName,args:Record<string,unknown>,acce
       throw Error('磁盘文件已修改，请先重新读取当前工作稿，再生成建议')
     }
     const proposal=await proposeDocument(latest,args)
+    const directory=access.workspace
+    const folder=args.delivery_folder
+    if(folder!==undefined&&(typeof folder!=='string'||!folder||/[<>:"/\\|?*\x00-\x1f]|[. ]$|^(?:con|nul|aux|prn|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(folder)))throw Error('请提供有效的交付子目录名')
+    const destination=!latest?.file&&directory?.desktopId&&window.eiagentDesktop?.workspace.saveDocument
+      ? {workspace:workspaceIdentity(directory),path:'交付文档/'+(folder?folder+'/':'')+proposal.after.name}
+      : undefined
     if(latest&&(await latestDocumentWork(latest,access.workspace)).file!==latest.file) {
       throw Error('生成建议期间磁盘文件已修改，请重新读取工作稿')
     }
     checkWriteAuthorization()
-    document.commit(draft,{...latest,proposal})
-    return '已生成待审阅建议 · '+proposal.after.name
+    document.commit(draft,{...latest,proposal:{...proposal,destination}})
+    if(destination)return '已生成待审阅建议 · 保留后保存到 '+destination.path
+    if(latest?.source?.delivery)return '已生成待审阅建议 · 保留后更新 '+latest.source.path
+    return '已生成待审阅建议 · 保留后只更新任务内工作稿 '+proposal.after.name
   }
   if(name!=='write_text'||!access.output||!access.stageText||typeof args.text!=='string')throw Error('需要授权目标文件和文本')
   await access.stageText(access.output,args.text,checkWriteAuthorization)
