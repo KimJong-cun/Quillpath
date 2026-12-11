@@ -12,6 +12,8 @@
 
 Windows x64 安装实测（PKG-002）。0.1.1 精简包静默安装耗时 218.3 秒，安装后运行 office-ui 并启用本机 Excel，验证 Excel 和 PPT 审批及同目录交付。静默卸载后安装目录和卸载注册项已清除。测试使用本机 Python 跳过 OCR 下载。
 
+Word 差异审阅的默认 Cambria 字体列表优先使用 Times New Roman 显示英文，并将 SimSun 提前用于中文回退，减少中文衬线正文混入无衬线回退字形。变更保存在 two-pane.patch。DocumentPanel 的 16 项测试及 npm.cmd run build 通过。
+
 ## 首次启动空白任务（DATA-001）
 
 2026 年 12 月 10 日，[启动入口](../src/main.tsx)改为在全新配置下显示空白「新任务」、选择工作空间和配置模型入口。未配置模型时发送会打开设置并保留草稿。两份预置 PDF 已移至测试样本目录。[存储迁移](../src/desktopStorage.ts)清除旧版内置示例的正文与附件引用，保留真实记录、草稿、PDF 及审阅关联索引。

@@ -1791,8 +1791,38 @@ index 059ebf7..3c5fd96 100644
              </button>
            </div>,
            document.body,
+diff --git a/src/ui/DocumentPanel.test.tsx b/src/ui/DocumentPanel.test.tsx
+index be95f4e..f30c731 100644
+--- a/src/ui/DocumentPanel.test.tsx
++++ b/src/ui/DocumentPanel.test.tsx
+@@ -339,7 +339,8 @@ describe('DocumentPanel alignment', () => {
+     const body = comparison.document.body.cloneNode(true) as HTMLElement;
+     body.querySelector('[data-anchor="p"]')!.setAttribute('style', 'text-align: justify; color: #000000');
+     body.querySelector('[data-anchor="q"]')!.setAttribute('style', 'text-align:center');
+-    const document: RenderedDocument = { ...comparison.document, body, css: '.docx-Normal { text-align: justify; }' };
++    const fallback = "font-family: 'Cambria', 'Noto Serif CJK SC', 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans CJK KR', 'Microsoft YaHei', 'SimSun', 'MS Gothic', 'Malgun Gothic', serif";
++    const document: RenderedDocument = { ...comparison.document, body, css: `.docx-Normal { text-align: justify; } .cjk { ${fallback}; } .explicit { font-family: FangSong; }` };
+     const element = (leftAligned: boolean) => (
+       <DocumentPanel
+         side="left"
+@@ -358,11 +359,13 @@ describe('DocumentPanel alignment', () => {
+     );
+     const view = render(element(true));
+     const root = view.getByTestId('panel-left').shadowRoot!;
+-    expect(root.querySelector('style')!.textContent).toBe('.docx-Normal { text-align: start; }');
++    expect(root.querySelector('style')!.textContent).toContain('.docx-Normal { text-align: start; }');
+     expect(blockIn(root, 'p').getAttribute('style')).toBe('text-align: start; color: #000000');
+     expect(blockIn(root, 'q').getAttribute('style')).toBe('text-align:center');
++    expect(root.querySelector('style')!.textContent).toContain("'Times New Roman', 'Cambria', 'SimSun', 'Noto Serif CJK SC'");
++    expect(root.querySelector('style')!.textContent).toContain('font-family: FangSong');
+     view.rerender(element(false));
+-    expect(root.querySelector('style')!.textContent).toBe('.docx-Normal { text-align: justify; }');
++    expect(root.querySelector('style')!.textContent).toContain('.docx-Normal { text-align: justify; }');
+     expect(blockIn(root, 'p').getAttribute('style')).toBe('text-align: justify; color: #000000');
+   });
+ });
 diff --git a/src/ui/DocumentPanel.tsx b/src/ui/DocumentPanel.tsx
-index 83d63b5..0e43087 100644
+index 83d63b5..f42be1b 100644
 --- a/src/ui/DocumentPanel.tsx
 +++ b/src/ui/DocumentPanel.tsx
 @@ -53,7 +53,6 @@ export interface RevertIcons {
@@ -1803,7 +1833,22 @@ index 83d63b5..0e43087 100644
  
  interface Props {
    side: PanelSide;
-@@ -792,7 +791,7 @@ export const DocumentPanel = forwardRef<HTMLDivElement, Props>(function Document
+@@ -130,7 +129,13 @@ const JUSTIFIED = /text-align\s*:\s*justify/gi;
+  * columns read better without justification; centred and right-aligned text stays so).
+  */
+ function documentLook(css: string, theme: Theme, leftAligned: boolean): string {
+-  const aligned = leftAligned ? css.replace(JUSTIFIED, 'text-align: start') : css;
++  // Docxodus's default Cambria stack tries several CJK families before SimSun.
++  // Prefer Times New Roman for Latin text and SimSun before the other CJK fallbacks.
++  const fonts = css.replace(
++    /('Cambria', )('Noto Serif CJK SC', 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans CJK KR', 'Microsoft YaHei'), 'SimSun'/g,
++    "'Times New Roman', $1'SimSun', $2",
++  );
++  const aligned = leftAligned ? fonts.replace(JUSTIFIED, 'text-align: start') : fonts;
+   return theme === 'dark' ? darkColors(aligned) : aligned;
+ }
+ 
+@@ -792,7 +797,7 @@ export const DocumentPanel = forwardRef<HTMLDivElement, Props>(function Document
    }, [measure, side, contentVersion]);
  
    return (
