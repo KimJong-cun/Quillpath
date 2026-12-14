@@ -10,7 +10,7 @@ export type ToolName=keyof typeof labels
 export type SearchMode='browser'|'provider'
 export type OutputFile=Pick<FileSystemFileHandle,'name'|'getFile'|'createWritable'>
 export const modes=["询问我","只读","AI 自行决定","全部同意"] as const
-export const workspaceInstructions='处理工作区文件时先按用途查找：引用来源先用 list_files 查看「参考资料」，并用 read_text 阅读相关资料；修改初稿先查「文档底稿」，参考资料和模板保留原件；查找或复用源码先看「代码」；查找交付稿先看「交付文档」；套用模板时查看「模板」。需要参考已有文件时，先读相关内容再创建。已知路径可直接读取，旧项目的已有文件可按原路径查找和维护。新建脚本和项目放在「代码」，新建交付稿和导出放在「交付文档」。同一项任务明确要求多份相关成果时，从第一份起统一使用简短的任务名称作为交付子目录，Word、Markdown、Excel、PPT 和图片工具传同一 delivery_folder，脚本使用相同输出路径。单份交付直接放在交付文档下。回答文件在哪里时，先用 list_files 核对工作区中的相关目录和文件，逐个列出匹配的文件。引用已交付或已核实的工作区文件时使用 Markdown 相对路径链接，例如 [实验报告.docx](./交付文档/实验报告.docx)，路径中的空格写为 %20。如果目录在工作区外，说明需先将它或其上级目录选为工作区。汇报实际状态，待审文件须注明保留后才保存。'
+export const workspaceInstructions='若提供面向用户的进度摘要，请优先用简洁中文描述可见的任务步骤。处理工作区文件时先按用途查找：引用来源先用 list_files 查看「参考资料」，并用 read_text 阅读相关资料；修改初稿先查「文档底稿」，参考资料和模板保留原件；查找或复用源码先看「代码」；查找交付稿先看「交付文档」；套用模板时查看「模板」。需要参考已有文件时，先读相关内容再创建。已知路径可直接读取，旧项目的已有文件可按原路径查找和维护。新建脚本和项目放在「代码」，新建交付稿和导出放在「交付文档」。同一项任务明确要求多份相关成果时，从第一份起统一使用简短的任务名称作为交付子目录，Word、Markdown、Excel、PPT 和图片工具传同一 delivery_folder，脚本使用相同输出路径。单份交付直接放在交付文档下。回答文件在哪里时，先用 list_files 核对工作区中的相关目录和文件，逐个列出匹配的文件。引用已交付或已核实的工作区文件时使用 Markdown 相对路径链接，例如 [实验报告.docx](./交付文档/实验报告.docx)，路径中的空格写为 %20。如果目录在工作区外，说明需先将它或其上级目录选为工作区。汇报实际状态，待审文件须注明保留后才保存。'
 export type Mode=typeof modes[number]
 type ImageAccess={skill:string, service:string, generate:(input:ImageRequest, signal:AbortSignal)=>Promise<string[]>}
 export function policy(mode:Mode,workspace?:WorkspaceDirectory,output?:OutputFile,document?:DocumentAccess,image?:ImageAccess,office?:OfficeAccess):Access{

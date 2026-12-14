@@ -10,14 +10,19 @@ export type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
 type DesktopWorkspace = {id: string, name: string, identity: string, localPath?: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
+export type AgentMemory = {kind:'project', text:string} |
+  {kind:'summary', taskId:string, through:number, text:string}
+
 export type DesktopWorkspaceBridge = {
+  saveMemory?(id:string, entry?:AgentMemory):Promise<void>
+  entryMenu?(id: string, parts: string[]): Promise<void>
   saveDocument(id: string, name: string, data: ArrayBuffer, expectedRevision?: string): Promise<string>
   office?(id:string,task:string,action:'run'|'cancel'|'decide'|'preview',input:Record<string,unknown>):Promise<unknown>
   readPresentationDraft(id: string, task: string, proposal: string): Promise<DesktopFile>
   code(id:string,name:string,args:Record<string,unknown>):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   choose(): Promise<DesktopWorkspace | null>
-  restore(): Promise<DesktopWorkspace | null>
+  restore(identity?:string): Promise<DesktopWorkspace | null>
   importItems(id: string, kind: WorkspaceImportKind, files?: File[]): Promise<WorkspaceImportResult | null>
   list(id: string, parts: string[]): Promise<{name: string, kind: WorkspaceEntry['kind']}[]>
   read(id: string, parts: string[], bounded?: boolean): Promise<DesktopFile>

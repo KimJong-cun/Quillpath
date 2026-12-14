@@ -1,10 +1,10 @@
-import {app, dialog, ipcMain, net, shell} from 'electron'
+import {app, dialog, ipcMain, Menu, net, shell} from 'electron'
 import {createHash, randomUUID} from 'node:crypto'
 import {watch} from 'node:fs'
 import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {initializeWorkspace} from './init-workspace.mjs'
+import {initializeWorkspace, saveAgentMemory} from './init-workspace.mjs'
 import {codingSession} from './coding.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 import {officeSession} from './office/session.mjs'
@@ -126,6 +126,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
     }
     watcher.on('error', stopWatching)
     watcher.on('change', (_, file) => {
+      if (file?.split(path.sep)[0].toLowerCase() === '.agent') return
       if (!file || changed.size >= 256) refreshAll = true
       else if (!refreshAll) changed.add(file.split(path.sep).join('/'))
       if (timer) return
@@ -149,11 +150,11 @@ export function registerWorkspaceHandlers(window, checkSender) {
   }
 
   function registerRoot(root) {
-    const id = randomUUID()
+    const id = [...roots].find(([, directory]) => directory === root)?.[0] ?? randomUUID()
     roots.set(id, root)
     activeId = id
     watchRoot(id, root)
-    return {id, name: path.basename(root) || root, identity: createHash('sha256').update(root).digest('hex'), localPath: root}
+    return {id, name: path.basename(root) || root, identity: identityOf(root), localPath: root}
   }
 
   async function resolveEntry(id, parts) {
@@ -170,14 +171,47 @@ export function registerWorkspaceHandlers(window, checkSender) {
     return target
   }
 
-  ipcMain.handle('workspace:restore', async event => {
-    checkSender(event)
-    const saved = await readFile(record, 'utf8').catch(error => {
+  async function savedRoots() {
+    const raw = await readFile(record, 'utf8').catch(error => {
       if (error.code === 'ENOENT') return null
       throw error
     })
-    if (saved === null) return null
-    return registerRoot(await openRoot(JSON.parse(saved).directory))
+    if (!raw) return []
+    const {directory, recent = []} = JSON.parse(raw)
+    return [...new Set([directory, ...recent])].filter(value => typeof value === 'string')
+  }
+
+  const identityOf = root => createHash('sha256').update(root).digest('hex')
+
+  async function rememberRoot(root, prior) {
+    const temporary = record + '.tmp'
+    try {
+      const recent = prior.filter(item => item !== root)
+      await writeFile(temporary, JSON.stringify({directory: root, recent}), {encoding:'utf8', flush:true})
+      await rename(temporary, record)
+    } catch (error) {
+      await rm(temporary, {force:true}).catch(() => {})
+      throw error
+    }
+    return registerRoot(root)
+  }
+
+  ipcMain.handle('workspace:restore', async (event, identity) => {
+    checkSender(event)
+    if (picking) throw Error('正在切换工作空间')
+    picking = true
+    try {
+      const prior = await savedRoots()
+      if (identity === undefined && !prior.length) return null
+      // Only reopen directories previously selected via the native picker.
+      const path = identity === undefined ? prior[0] : prior.find(item => identityOf(item) === identity)
+      if (!path) throw Error('请重新选择原目录')
+      const root = await openRoot(path)
+      if (root !== path) throw Error('目录位置已改变，请重新选择')
+      return identity === undefined ? registerRoot(root) : await rememberRoot(root, prior)
+    } finally {
+      picking = false
+    }
   })
 
   ipcMain.handle('workspace:choose', async event => {
@@ -189,25 +223,46 @@ export function registerWorkspaceHandlers(window, checkSender) {
       if (selection.canceled) return null
       const root = await openRoot(selection.filePaths[0])
       await initializeWorkspace(root)
-      const temporary = record + '.tmp'
-      try {
-        await writeFile(temporary, JSON.stringify({directory: root}), {encoding: 'utf8', flush: true})
-        await rename(temporary, record)
-      } catch (error) {
-        await rm(temporary, {force: true}).catch(() => {})
-        throw error
-      }
-      return registerRoot(root)
+      return await rememberRoot(root, await savedRoots().catch(() => []))
     } finally {
       picking = false
     }
+  })
+
+  ipcMain.handle('workspace:entry-menu', async (event, id, parts) => {
+    checkSender(event)
+    const target = await resolveEntry(id, parts)
+    const directory = (await stat(target)).isDirectory()
+    const menu = Menu.buildFromTemplate([{
+      label: directory ? '在文件资源管理器中打开文件夹' : '在文件资源管理器中显示',
+      click: async () => {
+        try {
+          const current = await resolveEntry(id, parts)
+          if (target !== current) throw Error('Entry changed')
+          if (!directory) return shell.showItemInFolder(current)
+          if (!(await stat(current)).isDirectory() || await shell.openPath(current)) throw Error('Cannot open folder')
+        } catch {
+          if (!window.isDestroyed()) void dialog.showMessageBox(window, {type:'warning', message:'无法打开该位置，请刷新项目文件后重试。'})
+        }
+      }
+    }])
+    menu.popup({window})
+  })
+
+  let memoryQueue = Promise.resolve()
+  ipcMain.handle('workspace:save-memory', (event, id, entry) => {
+    checkSender(event)
+    const pending = memoryQueue.then(async () => saveAgentMemory(await resolveEntry(id, []), entry))
+    memoryQueue = pending.catch(() => {})
+    return pending
   })
 
   ipcMain.handle('workspace:list', async (event, id, parts) => {
     checkSender(event)
     const directory = await resolveEntry(id, parts)
     const entries = await readdir(directory, {withFileTypes: true})
-    return entries.filter(entry => entry.isDirectory() || entry.isFile())
+    return entries.filter(entry => (parts.length || entry.name.toLowerCase() !== '.agent') &&
+      (entry.isDirectory() || entry.isFile()))
       .map(entry => ({name: entry.name, kind: entry.isDirectory() ? 'directory' : 'file'}))
   })
 

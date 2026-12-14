@@ -1,3 +1,4 @@
+import type {RequestUsage} from './execution'
 export type Progress=(stage:string,text?:string,reasoning?:string)=>void
 
 export function reasoningText(value:{reasoning_content?:unknown,reasoning?:unknown}|undefined) {
@@ -5,10 +6,11 @@ export function reasoningText(value:{reasoning_content?:unknown,reasoning?:unkno
     (candidate):candidate is string=>typeof candidate==='string'&&candidate.length>0)
 }
 
-export async function readReplyStream(response:Response,progress:Progress){
+export async function readReplyStream(response:Response,progress:Progress,onUsage?:(value:RequestUsage)=>void){
   if(!response.body)throw Error('供应商返回空响应')
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer='',text='',finished=false
+  let receivedFinish=false
   function event(block:string){
     const data=block.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n')
     if(!data)return
@@ -16,7 +18,11 @@ export async function readReplyStream(response:Response,progress:Progress){
     const packet=JSON.parse(data)
     if(packet.error)throw Error(packet.error.message||'生成失败')
     const choice=packet.choices?.[0],delta=choice?.delta
-    if(choice?.finish_reason)finished=true
+    if(packet.usage)onUsage?.(packet.usage)
+    if(choice?.finish_reason){
+      receivedFinish=true
+      if(!onUsage)finished=true
+    }
     if(delta?.reasoning_content||delta?.reasoning)progress('正在思考',undefined,reasoningText(delta))
     if(typeof delta?.content==='string'&&delta.content){
       text+=delta.content
@@ -35,7 +41,7 @@ export async function readReplyStream(response:Response,progress:Progress){
       if(chunk.done){event(buffer);break}
     }
   }finally{await reader.cancel().catch(()=>{})}
-  if(!finished)throw Error('回复传输中断')
+  if(!finished&&!receivedFinish)throw Error('回复传输中断')
   if(!text.trim())throw Error('供应商未返回文字回复')
   return text
 }

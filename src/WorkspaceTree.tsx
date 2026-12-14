@@ -18,7 +18,7 @@ function FolderRow({directory, onOpen, prefix, reveal}: RowsProps) {
     if (containsTarget) setExpanded(true)
   }, [containsTarget, reveal])
   return <li>
-    <button type="button" className="treeRow treeFolder" title={name} aria-expanded={expanded}
+    <button type="button" className="treeRow treeFolder" title={name} data-entry={path} aria-expanded={expanded}
       aria-current={current || undefined} ref={current ? reveal?.scroll : undefined}
       onClick={() => setExpanded(!expanded)}>
       {expanded ? <><ChevronDown/><FolderOpen/></> : <><ChevronRight/><Folder/></>}
@@ -58,7 +58,7 @@ function DirectoryRows({directory, onOpen, prefix, version, reveal}: RowsProps &
     {entries.map(entry => entry.kind === 'directory'
       ? <FolderRow key={entry.name} directory={entry} onOpen={onOpen} prefix={prefix} reveal={reveal}/>
       : <li key={entry.name}>
-        <button type="button" className="treeRow treeFile" title={entry.name}
+        <button type="button" className="treeRow treeFile" title={entry.name} data-entry={prefix + entry.name}
           aria-current={reveal?.path === prefix + entry.name || undefined}
           ref={reveal?.path === prefix + entry.name ? reveal.scroll : undefined}
           onClick={() => onOpen(entry, prefix + entry.name)}><FileText/><span>{entry.name}</span></button>

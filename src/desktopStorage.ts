@@ -63,6 +63,7 @@ export type Message = {
   pastedImages?: File[]
   images?: WorkspaceFileReference[]
   workspaceOutputs?: WorkspaceFileReference[]
+  deliveries?: WorkspaceFileReference[]
   replyWorkspace?: string
   stages?: string[]
   reasoning?: string
@@ -76,10 +77,11 @@ export type Message = {
   documentComparisons?: DocumentComparison[]
   documentComparisonError?: string
 }
-export type Task = {id?: string, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
+export type Task = {id?: string, projectId?:string, projectLabel?:string, projectCurrent?:boolean, pinned?:boolean, archived?:boolean, completed?:boolean, lastActivity?:number, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
   document?: DocumentDraft, contextSummary?: ContextSummary}
 
-type StoredConversations = {tasks: Task[], index: number, attachmentIds: string[], version?: 2}
+type ProjectNotes = Record<string,{text:string,sourceId:string,sourceName:string}>
+type StoredConversations = {notes?:ProjectNotes,tasks: Task[], index: number, attachmentIds: string[], version?: 2}
 
 function removeLegacySample(task: Task): Task {
   const [question, answer] = task.messages
@@ -100,7 +102,7 @@ function removeLegacySample(task: Task): Task {
   return {...task, name, messages}
 }
 export type SavedPdf = {id: string, file: File}
-export type Conversations = {tasks: Task[], index: number, attachments: SavedPdf[]}
+export type Conversations = {notes?:ProjectNotes,tasks: Task[], index: number, attachments: SavedPdf[]}
 
 function request<T>(operation: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -171,9 +173,9 @@ export async function openConversationStorage() {
         }),
       }))
       const index = Number.isInteger(state.index) && tasks[state.index] ? state.index : 0
-      return {tasks, index, attachments}
+      return {tasks, index, attachments,notes:state.notes}
     },
-    async save({tasks, index, attachments}: Conversations): Promise<void> {
+    async save({tasks, index, attachments,notes}: Conversations): Promise<void> {
       const transaction = db.transaction(['history', 'pdfs'], 'readwrite', {durability: 'strict'})
       const pdfs = transaction.objectStore('pdfs')
       const history = transaction.objectStore('history')
@@ -181,6 +183,13 @@ export async function openConversationStorage() {
       const activeIds = new Set(attachmentIds)
       const prior = history.get('current')
       prior.onsuccess = () => {
+        if(prior.result?.tasks?.some((item:Task)=>!item.projectId)){
+          history.put(prior.result,'before-workspace-tasks')
+          for(const id of prior.result.attachmentIds??[]){
+            const copy=pdfs.get(id)
+            copy.onsuccess=()=>{if(copy.result)history.put(copy.result,'before-workspace-pdf:'+id)}
+          }
+        }
         const savedIds = new Set<string>(prior.result?.attachmentIds)
         for (const {id, file} of attachments) {
           if (!savedIds.has(id)) pdfs.put(file, id)
@@ -188,7 +197,7 @@ export async function openConversationStorage() {
         for (const id of savedIds) {
           if (!activeIds.has(id)) pdfs.delete(id)
         }
-        history.put({tasks, index, attachmentIds, version: 2} satisfies StoredConversations, 'current')
+        history.put({tasks, index, attachmentIds, notes, version: 2} satisfies StoredConversations, 'current')
       }
       await committed(transaction)
     },

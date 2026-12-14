@@ -256,6 +256,8 @@ try {
   await writeFile(join(library, 'main.js'), 'export const example = true')
   await mkdir(join(library, 'node_modules'))
   async function importSelection(kind, sources) {
+    const toggle=page.getByRole('button',{name:'导入文件',exact:true})
+    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
     await page.getByLabel('导入类型').selectOption(kind)
     await app.evaluate(({dialog}, paths) => {
       dialog.showOpenDialog = async () => ({canceled: !paths.length, filePaths: paths})

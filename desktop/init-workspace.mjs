@@ -1,4 +1,5 @@
-import {lstat, mkdir, opendir, realpath, writeFile} from 'node:fs/promises'
+import {randomUUID} from 'node:crypto'
+import {lstat, mkdir, opendir, realpath, rename, rm, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
@@ -40,6 +41,39 @@ export async function initializeWorkspace(root) {
     }
   }
   return created
+}
+
+// Keep EIagent files separate from other tools that also use .agent.
+export async function saveAgentMemory(root, entry) {
+  let directory = root
+  for (const name of ['.agent', 'eiagent']) {
+    directory = join(directory, name)
+    try {
+      await mkdir(directory, {mode:0o700})
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+    const info = await lstat(directory)
+    if (!info.isDirectory() || info.isSymbolicLink() || await realpath(directory) !== directory) {
+      throw Error('Invalid memory directory')
+    }
+  }
+  if (entry === undefined) return
+  const {kind, text, taskId, through} = entry
+  if (typeof text !== 'string' || !['project','summary'].includes(kind)) throw Error('Invalid memory')
+  const summary = kind === 'summary'
+  if (summary && (typeof taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(taskId) ||
+    !Number.isSafeInteger(through) || through < 0 || !text.trim())) throw Error('Invalid summary')
+  const target = join(directory, summary ? 'task-'+taskId+'.json' : 'project.json')
+  const data = {version:1, kind, text, updatedAt:new Date().toISOString(),
+    ...(summary ? {taskId, through} : {})}
+  const temporary = join(directory, randomUUID()+'.tmp')
+  try {
+    await writeFile(temporary, JSON.stringify(data,null,2), {flag:'wx', mode:0o600, flush:true})
+    await rename(temporary, target)
+  } finally {
+    await rm(temporary, {force:true})
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

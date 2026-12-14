@@ -1,5 +1,29 @@
 # EIagent 开发交接
 
+## 2026-12-12 WTM-004、WTM-006 侧栏简化
+
+src/main.tsx、src/style.css、src/taskOwnership.ts：旧版待归属记录转到临时对话，不自动关联目录。移动入口放在「任务操作」内，搜索按需展开，未开项目不显示空文件区。已更新使用说明和设计文档。
+
+已验证 npm.cmd run build、npm.cmd run check:deps，及 tests 下 sidebar、workspace-tasks、workspace-restart、workspace-ownership、desktop-storage、preview-restart 用例。下一步为迁移备份恢复入口与后台队列。
+
+## 2026-12-12 WTM-002 跨重启预览
+
+src/main.tsx 与 src/previewSession.ts 按桌面项目身份保存相对路径、当前标签、阅读位置与缩放。恢复时通过已授权目录重新查找文件，不恢复网页会话或临时附件。不可读路径显示提示；存储不可用时不阻塞聊天。
+
+验证：npm.cmd run build、npm.cmd run check:deps、node tests/preview-restart.mjs、node tests/desktop-preview.mjs、node tests/workspace-restart.mjs、node tests/workspace-tasks.mjs。新增用例从两标签、PDF 第 2 页重启，恢复后移除 PDF 再重启，保留文本标签并提示缺失路径。下一步：迁移备份恢复入口和后台队列。
+
+## 2026-12-12 工作空间与任务管理首轮实施（WTM-001 至 WTM-009）
+
+已实施范围见 [方案与交付边界](workspace-tasks.md) 和 [使用说明](usage.md)。src/main.tsx、src/taskOwnership.ts、src/desktopStorage.ts、src/workspaceFiles.ts、src/style.css 负责归属、草稿与预览现场、审批、任务状态、成果和项目记忆；desktop/workspace.mjs、desktop/preload.cjs 只按原生选择器确认过的目录身份恢复。不明旧任务进入待归属，旧记录及 PDF 备份留在 IndexedDB history。临时对话沿用本地持久化，未迁移实际用户目录。
+
+验证：npm.cmd test（含构建和 9 组回归）、npm.cmd run check:deps、node --experimental-strip-types tests/workspace-ownership.mjs、node tests/workspace-restart.mjs、node tests/workspace-tasks.mjs 通过。tests/document-tools.mjs 显式验证切换后不能沿用临时工作稿；tests/workspace-output.mjs 覆盖切回原项目审批、同路径交付冲突、项目记忆隔离和分支。构建仍有分块体积警告。未生成新安装包。
+
+下一步：补跨重启预览位置、迁移备份恢复入口和后台队列，确认目录重关联和待审副本保留策略。
+
+## 2026-12-12 工作空间与任务管理方案记录（实施前）
+
+已记录[改造方案](workspace-tasks.md)，仅涉及文档。已核对九项验收编号、链接和 UTF-8 回读，未实施或测试运行时功能。下一步确认临时对话留存、目录重关联和待审恢复范围，再编写 P0 归属、切换、隔离与迁移测试。
+
 ## v0.1.4 Windows x64 打包
 
 执行 `npm.cmd run package:win` 成功，产物为 `release/EIagent-Setup-0.1.4-x64.exe`，167,416,037 字节，SHA-256 为 `315bb7efffa2550e0a98cc0b93455d2691581c80862a4afc203c2f1407140d94`。包含 IMG-003 与 UI-005 的更新。本次未执行干净系统安装测试，安装程序无代码签名。
@@ -457,3 +481,48 @@ UI-002：src/style.css 修正主题中的次要文字、任务动作、文件树
 desktop/coding.mjs、desktop/workspace.mjs、desktop/preload.cjs、src/workspaceFiles.ts 和 src/toolAccess.ts 接入工作区代码写入、本机进程启动、输出查询和停止；src/main.tsx 在授权窗口展示实际参数。src/FilePreview.tsx 在快速排版失败时尝试提取正文，并忽略 iframe 初始空白页的加载事件。tests/coding.mjs、tests/document-tools.mjs 和 tests/desktop-preview.mjs 覆盖代码执行与正文回退。
 
 npm.cmd test、npm.cmd run check:deps、node tests/coding.mjs 通过。用桌面聊天的模拟供应商调用创建并执行 Python 文件；另运行 Tk 窗口并检查其可见性。同名 Customer-Profile 论文的三个不同文件版本通过 Electron 正文和图片验证，现场失败原因尚未复现。当前 Python 未安装 pygame。退出旧进程后重新启动 EIagent.cmd 使用新工具。
+AGENT-001：ui1213/style.css 为执行记录样式候选，py ui1213.py 验证 CSS、回滚与补丁通过；待接入 src/style.css 并预览。
+项目文件右键：src/main.tsx、WorkspaceTree.tsx、workspaceFiles.ts、desktop/preload.cjs、workspace.mjs 接入原生菜单。node ui1213/tree.mjs 模拟测试、tsc --noEmit、check:deps 通过，待桌面实测。
+AGENT-001：src/style.css 已接入参考链接标签、思考折叠和执行时间线。npm.cmd run build、样式补丁回放与回滚验证通过。下一步在桌面端核对实际消息。
+AGENT-001 src/main.tsx ReasoningText：连续加粗摘要分行。ui1213/reason.py 渲染与回滚、node tests/stream.mjs、npm.cmd run build 通过。下一步刷新核对历史消息。
+AGENT-001：src/main.tsx、execution.ts、ReplyActivity.tsx、style.css、toolAccess.ts 合并任务过程，旧摘要单列；tests/providers.mjs 更新入口。node tests/activity.mjs、node tests/stream.mjs、npm.cmd run check:deps、npm.cmd run build、ui1213/verify-merge.py（补齐 compare.js 后）通过。下一步桌面端核对真实流式对话。
+AGENT-001：src/ReplyActivity.tsx、src/style.css 轻量时间线；tests/activity.mjs 增加混合分组、中文短语与展开测试。ACTIVITY_VIEW=1 下 ui1213/verify-compact.py 回滚及 Edge 320px 验证、node tests/stream.mjs、npm.cmd run build 通过。下一步刷新核对实际长对话。
+AGENT-001 src/ReplyActivity.tsx、execution.ts、style.css：两条英文进度本地化、搜索错误白名单、隐藏状态禁止选中。tests/activity.mjs 与 verify-search.py 验证通过；待真实供应商复测。
+AGENT-001 src/ReplyActivity.tsx 内置任务动作和对象词典，tests/activity.mjs 新增 10 项，ui1213/verify-dict.py 回滚通过。下一步复核真实进度摘要。
+项目记忆（新增，待编号）：desktop/init-workspace.mjs、workspace.mjs、preload.cjs、src/main.tsx、workspaceFiles.ts 新增工作区副本。node tests/agent-memory.mjs、py ui1213/verify-memory.py、check:deps、build 通过。下一步重启桌面端实测。
+全局记忆清理（新增待编号）：src/main.tsx、src/Providers.tsx 设置→通用，二次确认仅清本机任务 contextSummary。node tests/clear-memory.mjs、py ui1213/verify-clear.py、check:deps 通过，下一步用独立测试配置验证重启持久性。
+
+
+### 2026-12-13 动态规划
+
+FLOW-001：src/flow.ts、Providers.tsx、main.tsx 接入单循环计划和异步提问。node tests/flow.mjs、node tests/flow-loop.mjs（模拟模型）、类型和依赖检查通过。下一步：桌面端交互与重启恢复验证。
+
+FLOW-002：src/Providers.tsx 的 Options.maxToolCalls 按模型配置。node tests/tool-limit.mjs、node tests/tool-limit-ui.mjs、npm.cmd run build、npm.cmd run check:deps 通过，副本回滚和补丁重放哈希一致。下一步：重启桌面端检查设置。
+
+FLOW-003：src/main.tsx FlowPanel、FlowQuestions 和 src/style.css 改用可点选项，自定义输入，未答完禁止提交。node tests/flow-panel.mjs、npm.cmd run build、npm.cmd run check:deps 通过，回滚和重放哈希一致。下一步：重启查看桌面效果。
+
+2026-12-14 FLOW-004：src/flow.ts、Providers.tsx、main.tsx、style.css 按 required 区分必答暂停与可选委托，缺省必答。question-mode、flow-loop、flow-panel、flow、tool-limit、构建及依赖检查通过。下一步：真实模型验证分类。
+
+2026-12-14 UI-005：src/main.tsx MessageFeed 与 src/style.css 侧栏。node tests/chat-scroll.mjs、node tests/rail-layout.mjs、npm.cmd run build、npm.cmd run check:deps 通过，副本回滚及重放哈希一致。下一步：重启桌面端实测长任务。
+
+UI-006：src/main.tsx 与 src/style.css 区分工作空间切换、收起侧栏。node tests/rail-layout.mjs src --header、npm.cmd run build、npm.cmd run check:deps 通过。下一步：重启查看。
+
+UI-007 侧栏：src/main.tsx、src/style.css、tests/rail-layout.mjs、tests/desktop-preview.mjs。node tests/rail-layout.mjs src --header、node tests/sidebar.mjs、构建和依赖检查通过。下一步：桌面端实测文件导入。修改前暂存树 66274c859ea12a15d3245a981fa72386f5246554。
+
+UI-008：src/main.tsx 顶栏文档迭代移到文件菜单。tests/document-tools.mjs 更新路径，node tests/document-entry.mjs 和 npm.cmd run build 通过。下一步：重启使用。
+
+UI-009：src/main.tsx 按消息 working 延迟展示本轮交付，src/ReplyActivity.tsx 展示最新摘要或工具状态。node tests/live-progress.mjs、node tests/activity.mjs、npm.cmd run build、npm.cmd run check:deps 通过。下一步：真实长任务观察刷新。
+
+UI-010：main.tsx、Providers.tsx、execution.ts、replyStream.ts、ReplyActivity.tsx 接入请求级累计用量。usage-total、activity、stream、flow-loop、构建、依赖检查通过；下一步：实际供应商核对 usage。
+
+UI-011：src/ReplyActivity.tsx TokenUsage 直接展示上传输入与下载输出。node tests/activity.mjs、npm.cmd run build 通过。下一步：重启查看。
+
+UI-012：src/ReplyActivity.tsx、Providers.tsx、main.tsx 添加任务过程显示项。node tests/activity.mjs、node tests/activity-settings.mjs、构建和依赖检查通过。下一步：重启使用。
+
+UI-013：src/ReplyActivity.tsx 平滑计数、k 缩写和默认折叠。activity、token-animation、activity-settings 测试及构建已执行，下一步重启查看。
+
+FLOW-005：src/Providers.tsx 的 timeoutSeconds 默认 300。request-timeout、tool-limit-ui、flow-loop、tool-limit、构建与依赖检查通过。下一步：重启验证真实供应商长请求。
+
+## 2026-12-14 PKG-001 v0.1.5 Windows x64
+
+package.json、package-lock.json 更新版本。tests/workspace-tasks.mjs、tests/office-ui.mjs 适配工作空间选择器。npm.cmd run check:deps、npm.cmd run package:win -- --config.directories.output=release/v0.1.5 通过。flow、workspace-ownership、stream、workspace-tasks 和打包版 office-ui 测试通过。下一步在干净 Windows 环境补验安装。安装包未签名。

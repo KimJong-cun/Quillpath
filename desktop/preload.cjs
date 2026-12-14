@@ -63,8 +63,10 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
       return () => ipcRenderer.removeListener('workspace:changed', listener)
     },
     choose: () => ipcRenderer.invoke('workspace:choose'),
-    restore: () => ipcRenderer.invoke('workspace:restore'),
+    restore: identity => ipcRenderer.invoke('workspace:restore', identity),
     importItems: (id, kind, files) => ipcRenderer.invoke('workspace:import', id, kind, files?.map(file => webUtils.getPathForFile(file))),
+    saveMemory: (id, entry) => ipcRenderer.invoke('workspace:save-memory', id, entry),
+    entryMenu: (id, parts) => ipcRenderer.invoke('workspace:entry-menu', id, parts),
     list: (id, parts) => ipcRenderer.invoke('workspace:list', id, parts),
     read: (id, parts, bounded) => ipcRenderer.invoke('workspace:read', id, parts, bounded),
     readAbsolute: path => ipcRenderer.invoke('workspace:read-absolute', path),

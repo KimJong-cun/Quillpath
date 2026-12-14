@@ -9,10 +9,33 @@ export type ToolExecution = {
   reason?: string
 }
 
+export type RequestUsage={total_tokens?:number,prompt_tokens?:number,completion_tokens?:number}
+type UsageTotal={total:number,input?:number,output?:number,missing:number}
+function count(value:unknown){
+  return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:undefined
+}
+
+export function recordUsage(attempt:ExecutionAttempt,usage?:RequestUsage):ExecutionAttempt{
+  const prev=attempt.usage??{total:0,input:0,output:0,missing:0}
+  const input=count(usage?.prompt_tokens)
+  const output=count(usage?.completion_tokens)
+  const total=count(usage?.total_tokens)??(input!==undefined&&output!==undefined?count(input+output):undefined)
+  if(total===undefined)return {...attempt,usage:{...prev,missing:prev.missing+1}}
+  return {...attempt,usage:{
+    total:prev.total+total,missing:prev.missing,
+    input:prev.input!==undefined&&input!==undefined?prev.input+input:undefined,
+    output:prev.output!==undefined&&output!==undefined?prev.output+output:undefined,
+  }}
+}
+
 export type ExecutionAttempt = {
+  usage?:UsageTotal
   startedAt: number
   status: 'running' | 'completed' | 'failed' | 'interrupted'
   stage: string
+  finishedAt?: number
+  // Position by tool count, not wall-clock time: several callbacks can share a millisecond.
+  summaries?: {after: number, text: string}[]
   tools: ToolExecution[]
 }
 
@@ -25,6 +48,17 @@ export const attemptLabels: Record<ExecutionAttempt['status'], string> = {
   running: '进行中', completed: '完成', failed: '失败', interrupted: '已中断',
 }
 
+export function recordSummary(attempt: ExecutionAttempt, delta?: string): ExecutionAttempt {
+  if (!delta) return attempt
+  const summaries = attempt.summaries ?? []
+  const after = attempt.tools.length
+  const last = summaries.at(-1)
+  const next = last?.after === after
+    ? [...summaries.slice(0,-1), {after, text:last.text + delta}]
+    : [...summaries, {after, text:delta}]
+  return {...attempt, summaries:next}
+}
+
 export function recordTool(attempt: ExecutionAttempt, execution: ToolExecution): ExecutionAttempt {
   const prior = attempt.tools.find(item => item.id === execution.id)
   if (!prior) return {...attempt, tools: [...attempt.tools, execution]}
@@ -34,7 +68,7 @@ export function recordTool(attempt: ExecutionAttempt, execution: ToolExecution):
 }
 
 export function interruptExecution(attempt: ExecutionAttempt, stage: string, finishedAt?: number): ExecutionAttempt {
-  return {...attempt, status: 'interrupted', stage, tools: attempt.tools.map(tool =>
+  return {...attempt, status: 'interrupted', stage, finishedAt, tools: attempt.tools.map(tool =>
     tool.status === 'running' || tool.status === 'waiting'
       ? {...tool, status: 'interrupted', reason: stage, finishedAt}
       : tool)}
@@ -42,6 +76,8 @@ export function interruptExecution(attempt: ExecutionAttempt, stage: string, fin
 
 // Error messages from the OS, document contents and remote services may contain input data.
 const safeToolErrors = new Set([
+  '供应商未返回已完成的原生搜索。', '供应商未返回可读的搜索结果。',
+  '请输入 1 至 500 字符的搜索关键词。',
   '工具未授权', '工具权限已关闭', '工具权限已撤回',
   '工具参数必须是 JSON 对象',
   '权限或工作区已更改，请重新请求', '工作区已更改，请重新请求',
@@ -62,6 +98,10 @@ export function toolFailureReason(error: unknown): string {
   if (error instanceof SyntaxError) return '无法解析工具参数或返回数据'
   if (error instanceof DOMException && error.name === 'TimeoutError') return '工具执行超时'
   const message = error instanceof Error ? error.message : ''
+  // Only retain known search diagnostics, never provider response bodies.
+  if (/^供应商原生搜索失败（HTTP [1-5][0-9]{2}）。$/.test(message)) return message
+  const unsupported = /^当前供应商或模型不支持此原生搜索接口（HTTP (400|404|405|422|501)）。可在「设置 → 通用」选择内置浏览器。$/.exec(message)
+  if (unsupported) return '原生搜索请求未获支持（HTTP '+unsupported[1]+'）。可在「设置 → 通用」切换为内置浏览器搜索。'
   if (safeToolErrors.has(message)) return message
   if (/^(未找到工作区目录|未找到工作区文件|未找到文件)：/.test(message)) return '未找到指定的工作区文件或目录'
   if (message.startsWith('磁盘文件已移动、删除或无法读取：')) return '磁盘文件已移动、删除或无法读取'

@@ -66,7 +66,9 @@ try {
     return toolResult
   }
   async function importTemplate(name, buffer) {
-    page.once('dialog', dialog => dialog.accept())
+    if(await page.getByRole('button',{name:'查看工作稿'}).count()){
+      page.once('dialog', dialog => dialog.accept())
+    }
     await menu.click()
     const selection = page.waitForEvent('filechooser')
     await page.getByRole('button', {name: '导入文档或模板'}).click()
@@ -172,6 +174,7 @@ try {
   await editor.fill('保留普通聊天草稿')
   command = {name: 'write_document', args: {name: '笔记.md', text: '# 初稿\n'}}
   await permission.selectOption('询问我')
+  await page.getByRole('button',{name:'文件',exact:true}).click()
   await page.getByRole('button', {name: '文档迭代', exact: true}).click()
   await expect(page.locator('dialog:modal')).toHaveAccessibleName('文档迭代')
   await expect(iteration.getByRole('textbox')).toHaveCount(0)
@@ -258,6 +261,10 @@ try {
   await page.getByRole('button',{name:'重命名任务',exact:true}).click()
   await page.getByLabel('任务名称',{exact:true}).fill('主文档测试')
   await page.getByRole('button',{name:'保存名称',exact:true}).click()
+  // Switching from temporary chat must not implicitly import its working copy.
+  await permission.selectOption('全部同意')
+  assert.match(await run('read_document',{}),/当前任务没有已应用的工作稿/)
+  await importTemplate('结构.md', Buffer.from('# 模板标题\n\n## 摘要\n中文摘要\n'))
   const script='scripts/example.py'
   await permission.selectOption('询问我')
   const codeWrite=run('write_file',{path:script,text:'print("workspace code")'})
@@ -394,6 +401,7 @@ try {
   await iteration.getByRole('button',{name:'查看对比'}).click()
   await expect(comparisonFrame.getByRole('region',{name:'原稿',exact:true})).toContainText('原始摘要',{timeout:45_000})
   await iteration.getByRole('button',{name:'关闭文档迭代'}).click()
+  await page.getByRole('button',{name:'文件',exact:true}).click()
   await page.getByRole('button',{name:'文档迭代',exact:true}).click()
   await iteration.getByRole('button',{name:'比较两份文档'}).click()
   await iteration.getByLabel('迭代前文档').setInputFiles(wordPath)

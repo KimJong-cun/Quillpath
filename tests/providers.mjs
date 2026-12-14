@@ -78,7 +78,7 @@ try {
   await page.getByLabel('消息',{exact:true}).fill('测试请求')
   await page.getByRole('button',{name:'发送',exact:true}).click()
   await page.getByText('测试服务回复成功',{exact:true}).waitFor()
-  await page.locator('summary').filter({hasText:/^思考$/}).click()
+  await page.locator('.replyActivity > summary').last().click()
   await expect(page.getByText('检查测试请求',{exact:true})).toBeVisible()
   await page.locator('.reply strong').filter({hasText:'《论文标题》'}).waitFor()
   assert.equal(await page.locator('.reply li').last().innerText(),'测试服务回复成功')
