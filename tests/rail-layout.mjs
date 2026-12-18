@@ -6,12 +6,12 @@ const root=process.argv[2]||'src'
 const src=readFileSync(root+'/main.tsx','utf8')
 const sidebar=src.slice(src.indexOf('const sidebar=<aside'),src.indexOf('</aside>',src.indexOf('const sidebar=<aside'))+8)
 const result=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-import React from 'react'
+import React,{Fragment} from 'react'
 import {createRoot} from 'react-dom/client'
 import {ChevronDown,ChevronRight,Folder,FolderOpen,Plus,Search,MessageSquare,Pencil,Trash2,RefreshCw,PanelLeftClose,X} from 'lucide-react'
 import {WorkspaceTree} from './src/WorkspaceTree'
 const children=['代码','交付文档','论文交付','论文原文','数据集','experiment','1.docx','任务书局部截图——基于深度学习.docx','model.docx'].map(name=>({name,kind:name.endsWith('docx')?'file':'directory'}))
-const workspace={directory:{name:'遥感',importItems:true,values:()=>children}},labelsByProject=new Map(),project='',choosingWorkspace=false,importingWorkspace=false,workspaceReady=true,closeButton=()=><button><X/></button>,show=()=>{},chooseLabel='打开其他文件夹',createTask=()=>{},searchOpen=false,archiveView=false,archivedCount=0,index=0,visibleTasks=['工作流联调，只用 update_plan','帮我整理当时论文的内容'].map((name,i)=>({item:{id:i,name},i})),taskStatus=()=>'',workspaceTreeVersion=0,workspaceReveal=undefined,workspaceImportKind='mixed',workspaceImportNotice='',memoryWarning='',workspaceError='',directory={}
+const workspace={directory:{name:'遥感',importItems:true,values:()=>children}},labelsByProject=new Map(),project='',choosingWorkspace=false,importingWorkspace=false,workspaceReady=true,closeButton=()=><button><X/></button>,show=()=>{},chooseLabel='打开其他文件夹',createTask=()=>{},searchOpen=false,archiveView=false,archivedCount=0,index=0,visibleTasks=['工作流联调，只用 update_plan','帮我整理当时论文的内容'].map((name,i)=>({item:{id:i,name},i})),groupOf=()=>2,groupCounts=[0,0,2],taskStatus=()=>'',workspaceTreeVersion=0,workspaceReveal=undefined,workspaceImportKind='mixed',workspaceImportNotice='',memoryWarning='',workspaceError='',directory={}
 function Rail(){
 const [folder,setFolder]=React.useState(true)
 const [tasksOpen,setTasksOpen]=React.useState(true)
@@ -28,10 +28,11 @@ try{
  page.setDefaultTimeout(2500)
  await page.setContent('<div class="workspaceLayout" style="display:block;padding:0;width:270px;height:685px"></div>')
  await page.addStyleTag({content:readFileSync(root+'/style.css','utf8')})
+ await page.addStyleTag({content:readFileSync(root+'/workbench.css','utf8')})
  await page.addScriptTag({content:result.outputFiles[0].text})
  await page.locator('.treeFile').first().waitFor()
  const rail=page.locator('aside')
- await rail.screenshot({path:'.flow1213/sidebar.png'})
+ if(process.env.RAIL_SHOT)await rail.screenshot({path:process.env.RAIL_SHOT})
  console.log('standalone folder',await rail.locator('.local').count())
  assert.equal(await rail.locator('.local').count(),0)
  for(const [name,selector] of [['项目任务','.taskName'],['项目文件','.treeFile']]){

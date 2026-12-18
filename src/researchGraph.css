@@ -1,0 +1,108 @@
+.projectDialog,.study{background:var(--wash);color:var(--ink);padding:18px;overflow:auto;overflow-wrap:anywhere}
+.projectDialog{width:min(440px,94vw);border:1px solid var(--edge);border-radius:16px}
+.projectDialog::backdrop{background:#16273b55}
+.study{flex:1;min-height:0;font-size:13px}
+:is(.projectDialog,.study) :is(input,textarea,select){display:block;width:100%;padding:8px;margin:5px 0 14px;border:1px solid var(--edge);border-radius:7px;color:inherit;background:var(--wash);font:inherit}
+:is(.projectDialog,.study) :is(nav,footer){display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between;margin:12px 0}
+:is(.projectDialog,.study) button{padding:7px;border-radius:8px}
+.study [aria-pressed=true],.study button:hover{background:var(--hover)}
+:is(.projectDialog,.study) .confirmStudy{background:#126654;color:white}
+.study pre{white-space:pre-wrap;max-height:260px;overflow:auto}
+.preview .panehead button[aria-pressed]{white-space:nowrap;flex-shrink:0}
+.studyTree{--line:color-mix(in srgb,var(--ink) 26%,transparent);overflow:auto}
+.treeRow,.study .treeTitle{display:flex;align-items:center;gap:7px}
+.treeRoot{border-bottom:1px solid var(--edge);padding:6px 0}
+.studyTree small{color:var(--muted);white-space:nowrap}
+.studyTree ul{list-style:none;margin:0;padding:0 0 0 19px}
+.studyTree li{position:relative;margin:0;padding:0;min-width:160px}
+.studyTree ul>li:before,.studyTree ul>li:after{content:"";position:absolute;left:-10px;border-left:1px solid var(--line)}
+.studyTree ul>li:before{top:0;height:17px;width:10px;border-bottom:1px solid var(--line);border-bottom-left-radius:5px}
+.studyTree ul>li:not(:last-child):after{top:17px;bottom:0}
+.treeRow{min-height:34px;gap:0;border-radius:6px}
+.treeRow:hover,.treeRow[data-selected=true]{background:var(--hover)}
+.treeRow[data-selected=true]{box-shadow:inset 3px 0 var(--accent)}
+.studyTree .treeRow button{border:0;background:transparent;box-shadow:none}
+.studyTree .treeRow button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.treeDot{width:20px;flex:none;height:34px;padding:0;display:grid;place-items:center;color:var(--muted)}
+.treeDot:before{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}
+.studyTree .treeRow .treeTitle{flex:1;min-width:0;text-align:left;padding:5px 4px;line-height:20px;justify-content:flex-start}
+.treeKind{color:white;font-size:11px;font-weight:650;flex:none;padding:0 6px;border-radius:5px;line-height:20px}
+.treeText{overflow-wrap:anywhere;white-space:normal;min-width:0}
+.treeTitle small{margin-left:auto}
+.study .treePeek{margin:0 0 5px 21px;padding:6px 10px;border-left:2px solid var(--accent);background:var(--hover);line-height:1.55}
+.treePeek p{margin:3px 0}
+.treePeek p+p{max-height:8em;overflow:auto;color:var(--muted)}
+.study .treePeek button{border:none;color:var(--accent);background:transparent;padding:4px 12px 4px 0}
+.preview .panehead button[aria-pressed]{width:auto;padding-inline:5px}
+.study .nodeEditor{width:min(480px,92vw);max-height:82vh}
+.nodeEditor h3{margin:0 0 14px}
+.nodeEditor summary{cursor:pointer;padding:8px 0}
+
+.studyTree .categoryGroup{margin:9px 0 14px}
+.studyTree .categoryHead{display:flex;align-items:center;gap:8px;width:100%;padding:5px 4px;border:none;box-shadow:none;background:transparent}
+.studyTree .categoryHead:hover{background:var(--hover)}
+.categoryHead .treeKind{font-size:12px;line-height:23px;padding:0 8px}
+.categoryHead small{font-variant-numeric:tabular-nums}
+.categoryGroup .categoryEmpty{display:block;padding:6px 0 4px 32px}
+.studyTree .categoryGroup .treeTitle{padding-block:4px}
+.categoryGroup .treeRow,.categoryGroup .treeDot{min-height:32px;height:auto}
+.categoryGroup .treeDot{height:32px}
+.study{display:flex;flex-direction:column;overflow:hidden;padding:0 15px;container-type:inline-size}
+.study>nav,.study>.studyActions{margin:0;flex:none}
+.study>nav{border-bottom:1px solid var(--edge);gap:12px}
+.study>nav button{flex:1;justify-content:center;white-space:nowrap;border:none;border-bottom:2px solid transparent;background:none;border-radius:0;padding:11px 0;color:var(--muted)}
+.study>nav button[aria-pressed=true]{border-color:var(--accent);color:var(--ink);font-weight:650;background:none}
+.studyTools{display:flex;align-items:center;gap:8px;padding:10px 0 8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.studyTools progress{flex:1;width:0;height:5px;appearance:none;border:none;background:var(--edge);border-radius:4px;overflow:hidden}
+.studyTools progress::-webkit-progress-bar{background:var(--edge)}
+.studyTools progress::-webkit-progress-value{background:var(--accent)}
+.studyTools button,.studyTree .editStudy,.studyTree .claimTitle>button{display:grid;place-items:center;flex:none;padding:0;width:26px;height:26px;color:var(--ink);border:0;background:none;box-shadow:none}
+.studyTree{flex:1;min-height:0;scrollbar-gutter:stable;scrollbar-width:thin}
+.studyTree .editStudy{opacity:0}
+.treeRow:is(:hover,:focus-within) .editStudy{opacity:1}
+.study button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.study .studyActions{padding:11px 0;border-top:1px solid var(--edge);align-items:center;justify-content:flex-end}
+.study .studyActions .confirmStudy{padding:8px 18px;border:0;font-weight:600}
+.study .studyActions .confirmStudy:hover{background:#0c5546}
+.study .studyActions small{flex:1;color:var(--muted)}
+.studyTimeline{list-style:none;margin:0;padding:0}
+.studyTimeline li{position:relative;padding:4px 0}
+.studyTimeline li:not(:last-child)::after{content:"";position:absolute;left:9px;top:27px;bottom:-15px;width:1px;background:var(--line)}
+.studyTimeline .treeDot:before{width:8px;height:8px;border:1.5px solid currentColor;background:var(--wash)}
+.studyTimeline [data-state=active] .treeDot:before{color:var(--accent);background:currentColor}
+.studyTimeline [data-state=done] .treeDot:before{background:var(--muted)}
+.treeRow[data-active=true] .treeText{color:var(--accent);font-weight:650}
+.claimGroup{padding:8px 0}
+.claimGroup+.claimGroup{border-top:1px solid var(--edge)}
+.claimTitle{display:grid;grid-template-columns:26px minmax(0,1fr);align-items:center;font-weight:650}
+.claimTitle .treeDot{display:none}
+.claimTitle .treePeek{grid-column:1/-1;font-weight:400}
+.claimGroup ul{margin-left:4px}
+.relationLabel{font-size:12px;flex:none;margin:0 6px;font-weight:650}
+.relationLabel[data-relation="支持"]{color:#007458}
+.relationLabel[data-relation="反驳"]{color:#b22542}
+.relationLabel[data-relation="溯源"]{color:#2456ae}
+.relationLabel[data-relation="限制"]{color:#974b04}
+[data-theme=night] .relationLabel[data-relation="支持"]{color:#70deb4}
+[data-theme=night] .relationLabel[data-relation="反驳"]{color:#ff95a8}
+[data-theme=night] .relationLabel[data-relation="溯源"]{color:#93c5ff}
+[data-theme=night] .relationLabel[data-relation="限制"]{color:#ffc070}
+@media (hover:none){.studyTree .editStudy{opacity:1}}
+@container (max-width:290px){.study>nav{gap:2px;font-size:12px}.studyTools{gap:4px}.studyTree .editStudy{display:none}.study .studyActions .confirmStudy{width:100%;justify-content:center}}
+
+.studyTree .categoryActions{display:flex;align-items:center;gap:6px}
+.studyTree .categoryActions .categoryHead{flex:1;min-width:0}
+.studyTree .categoryActions>button:last-child:not(.categoryHead){flex:none;color:var(--accent);font-size:12px}
+
+.studyTree .treeKind[data-kind="研究方案"]{background:#2659b6}
+.studyTree .treeKind[data-kind="实验与图表"]{background:#00745b}
+.studyTree .treeKind[data-kind="撰写与审稿"]{background:#a34b14}
+.studyTree .treeKind[data-kind="排版与交付"]{background:#7151a3}
+.stageNumber,.stageEvents small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.studyTree .categoryHead{gap:6px;flex-wrap:wrap}
+.studyTree .categoryGroup[data-current=true] .categoryHead{background:var(--hover)}
+.stageEvents{list-style:none;padding:0;margin:0 0 18px}
+.stageEvents li,.stageResult{padding:10px 4px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+.stageResult summary{cursor:pointer}
+.stageResult+strong{display:block;margin-top:16px}
+.study .studyActions small{max-height:6em;overflow:auto;overflow-wrap:anywhere}

@@ -149,7 +149,7 @@ try {
     catch { throw '找不到可用的 Microsoft Excel 桌面版，请安装并完成首次启动设置' }
     if ($excel.Workbooks.Count -gt 0) {
         $excel = $null
-        throw '无法取得独立的 Excel 实例，请关闭 EIagent 启动的 Excel 副本后重试'
+        throw '无法取得独立的 Excel 实例，请关闭 Quillpath 启动的 Excel 副本后重试'
     }
     $excel.Visible = $false
     $excel.DisplayAlerts = $false

@@ -1,13 +1,15 @@
 export type WorkspaceFile = {kind: 'file', name: string, getFile: (bounded?: boolean) => Promise<File>}
 export type WorkspaceFileReference = {workspace: string, path: string}
-export type WorkspaceDirectory = {
+export type ProjectConfig={name:string,mode:'ei'|'journal'|'general'}
+type ProjectInfo={config?:ProjectConfig,legacy?:string,graph?:unknown}
+export type WorkspaceDirectory = ProjectInfo & {
   kind: 'directory', name: string, identity?: string, desktopId?: string, localPath?: string, values: () => AsyncIterable<WorkspaceEntry>
   importItems?: (kind: WorkspaceImportKind, files?: File[]) => Promise<WorkspaceImportResult | null>
 }
 export type WorkspaceImportKind = 'mixed' | 'draft' | 'template' | 'reference' | 'library'
 type WorkspaceImportResult = {imported: string[], skipped: {path: string, reason: string}[]}
 export type WorkspaceEntry = WorkspaceFile | WorkspaceDirectory
-type DesktopWorkspace = {id: string, name: string, identity: string, localPath?: string}
+export type DesktopWorkspace = ProjectInfo & {pending?:boolean,copy?:boolean,id: string, name: string, identity: string, localPath?: string}
 type DesktopFile = {data: ArrayBuffer, type: string, lastModified: number}
 
 export type AgentMemory = {kind:'project', text:string} |
@@ -19,8 +21,11 @@ export type DesktopWorkspaceBridge = {
   saveDocument(id: string, name: string, data: ArrayBuffer, expectedRevision?: string): Promise<string>
   office?(id:string,task:string,action:'run'|'cancel'|'decide'|'preview',input:Record<string,unknown>):Promise<unknown>
   readPresentationDraft(id: string, task: string, proposal: string): Promise<DesktopFile>
-  code(id:string,name:string,args:Record<string,unknown>):Promise<unknown>
+  code(id:string,name:string,args:Record<string,unknown>,agent?:{id:string,run:string,task:string}):Promise<unknown>
+  agent?(id:string,action:'stage'|'merge'|'inspect'|'put'|'get'|'audit'|'experiment',input:object):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
+  configure?(id:string,input:ProjectConfig):Promise<DesktopWorkspace>
+  graph?(id:string,graph:object):Promise<void>
   choose(): Promise<DesktopWorkspace | null>
   restore(identity?:string): Promise<DesktopWorkspace | null>
   importItems(id: string, kind: WorkspaceImportKind, files?: File[]): Promise<WorkspaceImportResult | null>
@@ -45,7 +50,7 @@ export function desktopDirectory(bridge: DesktopWorkspaceBridge, workspace: Desk
       }
     }}
   }
-  return {...directory(workspace.name, []), identity: workspace.identity, desktopId:workspace.id, localPath:workspace.localPath,
+  return {...directory(workspace.name, []), config:workspace.config,legacy:workspace.legacy,graph:workspace.graph,identity: workspace.identity, desktopId:workspace.id, localPath:workspace.localPath,
     importItems: (kind,files) => bridge.importItems(workspace.id, kind,files)}
 }
 

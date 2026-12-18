@@ -5,7 +5,7 @@ export const officeLabels={
 
 export type OfficeTool=keyof typeof officeLabels
 export type OfficeProposal={id:string,name:string,path:string,changes:string[]}
-export type OfficeAccess={run(name:OfficeTool,args:Record<string,unknown>,signal:AbortSignal):Promise<unknown>}
+export type OfficeAccess={run(name:OfficeTool,args:Record<string,unknown>,signal:AbortSignal,owner?:string):Promise<unknown>}
 export const isOfficeTool=(name:string):name is OfficeTool=>Object.hasOwn(officeLabels,name)
 export const isOfficeWrite=(name:string)=>name==='excel_edit'||name==='ppt_create'||name==='ppt_edit'
 

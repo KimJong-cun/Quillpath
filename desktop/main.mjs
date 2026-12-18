@@ -1,4 +1,5 @@
 import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
+import {createUpdates} from './updater.mjs'
 import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {registerWorkspaceHandlers} from './workspace.mjs'
@@ -24,7 +25,7 @@ protocol.handle('eiagent',request=>{
 })
 const preload=fileURLToPath(new URL('./preload.cjs',import.meta.url))
 const win=new BrowserWindow({
-  title:'EIagent',width:1440,height:900,autoHideMenuBar:true,
+  title:'Quillpath',width:1440,height:900,autoHideMenuBar:true,frame:process.platform!=='win32',
   show:false,backgroundColor:'#faf3e7',
   webPreferences:{preload,sandbox:true,contextIsolation:true,nodeIntegration:false,webviewTag:true},
 })
@@ -37,6 +38,19 @@ const keyPrefix='EIagent:provider-key:'
 function checkSender(event){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame
     ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
+}
+ipcMain.handle('window:control',(event,action)=>{
+  checkSender(event)
+  switch(action){
+    case 'minimize': win.minimize(); break
+    case 'toggle': win.isMaximized()?win.unmaximize():win.maximize(); break
+    case 'close': win.close(); return
+    case 'state': return win.isMaximized()
+    default: throw new Error('Unknown window action')
+  }
+})
+for(const name of ['maximize','unmaximize']){
+  win.on(name,()=>win.webContents.send('window:maximized',name==='maximize'))
 }
 registerImageExtension(win,checkSender,registerWorkspaceHandlers(win,checkSender))
 const ocr = app.isPackaged&&packagedRuntime&&!process.env.EIAGENT_OCR_PYTHON
@@ -52,6 +66,22 @@ if(ocr){
     if(!stopped)return
     event.preventDefault()
     void stopped.then(()=>{if(!win.isDestroyed())win.close()})
+  })
+}
+if(app.isPackaged && process.platform==='win32'){
+  const {default:{autoUpdater}}=await import('electron-updater')
+  const update=createUpdates(autoUpdater,app.getVersion(),state=>{
+    if(!win.isDestroyed())win.webContents.send('update:state',state)
+  })
+  ipcMain.handle('update:action',(event,action)=>{
+    checkSender(event)
+    return update(action)
+  })
+  win.once('ready-to-show',()=>void update('check'))
+}else{
+  ipcMain.handle('update:action',event=>{
+    checkSender(event)
+    return {phase:'disabled',version:app.getVersion()}
   })
 }
 registerPdfToWord(ipcMain,win,dialog,checkSender,ocr)
@@ -114,7 +144,7 @@ try {
 } catch (error) {
   if (win.isDestroyed()) return
   console.error(error)
-  dialog.showErrorBox('EIagent 启动失败','无法加载工作台。请在项目目录运行 npm.cmd run build 后重试。')
+  dialog.showErrorBox('Quillpath 启动失败','无法加载工作台。请在项目目录运行 npm.cmd run build 后重试。')
   app.quit()
 }
 }

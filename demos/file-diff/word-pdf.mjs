@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
-const script = fileURLToPath(new URL('./word-pdf.vbs', import.meta.url))
+const script = fileURLToPath(new URL('./word-pdf.vbs', import.meta.url)).replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
 export const maxWordPreviewBytes = 10 * 1024 * 1024
 let converting = false
 

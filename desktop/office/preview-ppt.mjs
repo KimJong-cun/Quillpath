@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 
 const execute = promisify(execFile)
-const script = fileURLToPath(new URL('./preview-ppt.vbs', import.meta.url))
+const script = fileURLToPath(new URL('./preview-ppt.vbs', import.meta.url)).replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
 const maxInputBytes = 32 * 1024 * 1024
 const maxPdfBytes = 64 * 1024 * 1024
 const pending = new Map()

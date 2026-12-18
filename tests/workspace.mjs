@@ -32,7 +32,7 @@ try {
     assert.ok(Math.abs((await handle.boundingBox()).x-box.x)>10)
   }
   for(const name of ['文件','对话','预览']){
-    await page.getByRole('button',{name:'关闭'+name+'栏',exact:true}).click()
+    await page.getByRole('button',{name:name==='文件'?'收起侧栏':'关闭'+name+'栏',exact:true}).click()
     await page.getByRole('button',{name:'布局',exact:true}).click()
     await page.getByLabel('显示'+name+'栏').check()
     await page.getByRole('button',{name:'布局',exact:true}).click()
@@ -109,20 +109,22 @@ try {
   await page.locator('input[webkitdirectory]').setInputFiles('docs')
   await page.locator('.tree').getByRole('button',{name:'handoff.md'}).waitFor()
   await tree.getByRole('button', {name: 'usage.md'}).click()
-  await expect(page.getByRole('heading', {name: 'EIagent 项目使用说明'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Quillpath 项目使用说明'})).toBeVisible()
   await expect(page.getByRole('button', {name: '自动', exact: true})).toHaveAttribute('aria-pressed', 'true')
-  const heading = page.getByRole('heading', {name: 'EIagent 项目使用说明'})
+  const heading = page.getByRole('heading', {name: 'Quillpath 项目使用说明'})
   const originalHeight = (await heading.boundingBox()).height
   await page.getByRole('button', {name: '放大', exact: true}).click()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
   assert.ok((await heading.boundingBox()).height > originalHeight)
   await page.getByRole('button', {name: '源码', exact: true}).click()
-  await expect(page.locator('.sourcePreview code')).toContainText('# EIagent 项目使用说明')
+  await expect(page.locator('.sourcePreview code')).toContainText('# Quillpath 项目使用说明')
   await page.locator('input[webkitdirectory]').setInputFiles('src')
   await tree.getByRole('button', {name: 'main.tsx'}).click()
   await expect(page.locator('.sourcePreview code')).toContainText('import')
   await expect(page.locator('.sourcePreview .hljs-keyword').first()).toBeVisible()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('100%')
+  await expect(page.getByRole('tab',{name:'usage.md'})).toHaveCount(0)
+  await page.getByLabel('切换工作空间',{exact:true}).selectOption({label:'docs'})
   await page.getByRole('tab', {name: 'usage.md', exact: true}).click()
   await expect(page.getByRole('button', {name: '重置缩放'})).toHaveText('110%')
   await page.getByRole('button', {name: '重置缩放'}).click()
@@ -156,7 +158,7 @@ try {
   }, docxBytes)
   let showPdf
   const waitForPdf = new Promise(resolve => { showPdf = resolve })
-  await lazy.route('**/src/pdfDocument.ts', async route => {
+  await lazy.route(/\/(src\/pdfDocument\.ts|assets\/pdfDocument-[\w-]+\.js)/, async route => {
     await waitForPdf
     await route.continue()
   })

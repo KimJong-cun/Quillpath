@@ -13,12 +13,17 @@ const fixtures = await mkdtemp(join(tmpdir(), 'eiagent-documents-'))
 const workspace = join(fixtures, '论文工作空间')
 const nextWorkspace = join(fixtures, '第二个工作空间')
 const launch = () => _electron.launch({args:['desktop/main.mjs', '--user-data-dir=' + root], timeout:20000})
-const workspaceButton = page => page.getByRole('button', {name:/^(选择|更改)工作空间$/})
+const opened=new Set()
+const workspaceButton = page => page.locator('.projectSwitcher')
 async function chooseWorkspace(page, path) {
   await app.evaluate(({dialog}, selected) => {
     dialog.showOpenDialog = async () => ({canceled: !selected, filePaths: selected ? [selected] : []})
   }, path)
-  await workspaceButton(page).click()
+  await workspaceButton(page).selectOption('open-folder')
+  if(path&&!opened.has(path)){
+    await page.getByRole('button',{name:'保存工作空间'}).click()
+    opened.add(path)
+  }
 }
 const longNames = Array.from({length: 12}, (_, index) =>
   `第${String(index + 1).padStart(2, '0')}轮-用于测试窄预览栏和完整文件名显示.json`)
@@ -63,8 +68,8 @@ try {
   await expect(page.locator('.pdfPage')).toHaveCount(0)
   const existingEntries = (await readdir(workspace)).sort()
   await chooseWorkspace(page, workspace)
-  await expect(page.getByRole('button', {name:'论文工作空间', exact:true})).toBeVisible()
-  assert.deepEqual((await readdir(workspace)).sort(), existingEntries)
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'论文工作空间'})).toBeVisible()
+  assert.deepEqual((await readdir(workspace)).sort(), [...existingEntries,'.agent','.eiagent'].sort())
   const tree = page.locator('.tree')
   await tree.getByRole('button', {name:'预览样本.pdf', exact:true}).click()
   await expect(page.locator('.pdfPage').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
@@ -221,7 +226,7 @@ try {
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  await expect(page.getByRole('button', {name:'论文工作空间', exact:true})).toBeVisible()
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'论文工作空间'})).toBeVisible()
   await page.locator('.tree').getByRole('button', {name:'报告.docx', exact:true}).click()
   await expect(page.frameLocator('iframe[title="Word 文档预览"]').locator('table')).toContainText('试验结果')
   const folder = page.getByRole('button', {name:'素材', exact:true})
@@ -233,9 +238,9 @@ try {
   await expect.poll(() => page.getByRole('img', {name:'示例.svg'}).evaluate(image => image.naturalWidth)).toBe(8)
 
   await chooseWorkspace(page, nextWorkspace)
-  await expect(page.getByRole('button', {name:'第二个工作空间', exact:true})).toBeVisible()
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'第二个工作空间'})).toBeVisible()
   const categories = ['交付文档', '参考资料']
-  assert.deepEqual((await readdir(nextWorkspace)).sort(), categories.sort())
+  assert.deepEqual((await readdir(nextWorkspace)).sort(), [...categories,'.agent','.eiagent'].sort())
   for (const name of categories) {
     await expect(page.locator('.tree').getByRole('button', {name, exact:true})).toBeVisible()
     const description = await readFile(join(nextWorkspace, name, 'README.md'), 'utf8')
@@ -303,7 +308,7 @@ try {
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  await expect(page.getByRole('button', {name:'第二个工作空间', exact:true})).toBeVisible()
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'第二个工作空间'})).toBeVisible()
   assert.equal(await readFile(customReadme, 'utf8'), '自定义模板说明')
 
   await app.close()
@@ -312,7 +317,7 @@ try {
   page = await app.firstWindow()
   await expect(page.getByRole('alert')).toContainText('上次的工作空间无法打开')
   await chooseWorkspace(page, workspace)
-  await expect(page.getByRole('button', {name:'论文工作空间', exact:true})).toBeVisible()
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'论文工作空间'})).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   console.log('Electron DOCX, preview tabs and workspace restoration passed')
 } finally {

@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep",
+  "commit": "676f77f0b4bb0d6e76a9188517f550d60fe4b1e6",
+  "license": "MIT",
+  "adaptation": "Five workflow prompts rewritten for EIagent in src/aris. Python checker bundled unmodified. No MCP, external reviewer or shell templates.",
+  "upstreamSha256": {
+    "LICENSE": "e30cf5dd5f49b4f9b656590e23d782b4756c924a9f0ff0162b3e7b5d87006bf5",
+    "tools/evidence_check.py": "2edbd901d760d22e7e43a14e8e88ab0e089303f489055cd9b5e9d1f4dce50382",
+    "skills/auto-paper-improvement-loop/SKILL.md": "feaaeb8b5c7dff0f095bf50dcbf1a291d24bd223e69ec20327cf9dd63835ae86",
+    "skills/paper-plan/SKILL.md": "536e720d0570fe9124f5320ac061df3fbf890c8e13161e485bac0c20cbab9c4f",
+    "skills/paper-write/SKILL.md": "db09f8d13bf54a8c309998e8befa910c08a4c6047b706c1b9624061f248bddf7",
+    "skills/paper-writing/SKILL.md": "bf18918a18ebf98a4851c638bee6f20fdf8a114d648831f9b0d606ffa507bc52",
+    "skills/result-to-claim/SKILL.md": "f201b620a2e1c8225872001f983c69141f16163e8321bc29130c91830cd02d4e"
+  }
+}

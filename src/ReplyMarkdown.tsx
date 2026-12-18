@@ -1,15 +1,27 @@
-import {useEffect, useMemo, useState, type ComponentProps} from 'react'
+import {useEffect, useMemo, useRef, useState, type ComponentProps} from 'react'
 import {Check, Copy} from 'lucide-react'
 import Markdown, {type ExtraProps} from 'react-markdown'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
+import './replyMath.css'
 import remarkGfm from 'remark-gfm'
 import {indexReplyFiles, workspaceFileHref} from './replyFileLinks'
 import {replyFolderFiles, replyWorkspacePaths, type ReplyWorkspacePath} from './replyWorkspacePaths'
 import type {WorkspaceDirectory, WorkspaceFileReference} from './workspaceFiles'
 
+// Normalize only for display. Preserve code examples and the original copy text.
+function mathDelimiters(text:string){
+  if(!text.includes('\\(')&&!text.includes('\\['))return text
+  return text.replace(/^\s*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|(?![\s\S]))|(`+)[^\n]*?\2|\$\$[\s\S]*?\$\$|(?<!\\)\\\((.+?)\\\)|(?<!\\)\\\[([\s\S]+?)\\\]/gm,
+    (raw,_fence,_ticks,inline,block)=>inline!==undefined?'$$'+inline+'$$':
+      block!==undefined?'\n\n$$\n'+block.trim()+'\n$$\n\n':raw)
+}
+
 const noPaths: ReplyWorkspacePath[] = []
 
-export function ReplyMarkdown({text,onOpen,onOpenFile,onOpenFolder,files,position,directory,replyWorkspace,workspaceVersion}:{text:string,onOpen:(url:string)=>void,
-  onOpenFile:(file:WorkspaceFileReference)=>void,onOpenFolder:(folder:WorkspaceFileReference)=>void,
+export function ReplyMarkdown({text,onOpen,onCitation,onOpenFile,onOpenFolder,files,position,directory,replyWorkspace,workspaceVersion}:{text:string,onOpen:(url:string)=>void,
+  onCitation?:(path:string,page:number)=>void,onOpenFile:(file:WorkspaceFileReference)=>void,onOpenFolder:(folder:WorkspaceFileReference)=>void,
   files:ReturnType<typeof indexReplyFiles>,position:number,
   directory?:WorkspaceDirectory,replyWorkspace?:string,workspaceVersion:number}){
   const [lookup,setLookup]=useState<{directory:WorkspaceDirectory,text:string,paths:ReplyWorkspacePath[]}>()
@@ -41,10 +53,42 @@ export function ReplyMarkdown({text,onOpen,onOpenFile,onOpenFolder,files,positio
     })
     return ()=>{active=false}
   },[directory,folder])
-  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rooted.decorate(position),files.decorate(position)]} skipHtml components={{
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [formula,setFormula]=useState('')
+  const [copyNotice,setCopyNotice]=useState('')
+  return <div className="markdown">
+    {formula&&<dialog className="formulaView" ref={dialog} aria-label="公式预览" onClose={()=>setFormula('')}>
+      <Markdown remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex,{trust:false,maxSize:20}]]} skipHtml>{'$$\n'+formula+'\n$$'}</Markdown>
+      <footer><span role="status">{copyNotice}</span>
+        <button onClick={async()=>{
+          try{await navigator.clipboard.writeText(formula);setCopyNotice('已复制')}
+          catch{setCopyNotice('无法访问剪贴板')}
+        }}>复制 LaTeX</button>
+        <button onClick={()=>dialog.current?.close()}>关闭</button>
+      </footer>
+    </dialog>}
+    <Markdown remarkPlugins={[remarkGfm,[remarkMath,{singleDollarTextMath:false}]]} rehypePlugins={[rooted.decorate(position),files.decorate(position),[rehypeKatex,{trust:false,maxSize:20}]]} skipHtml components={{
+    span:({node,children,...props})=>{
+      if(!props.className?.split(' ').includes('katex'))return <span {...props}>{children}</span>
+      return <span {...props} role="button" tabIndex={0} title="放大公式并复制 LaTeX"
+        onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}
+        onClick={event=>{
+          const source=event.currentTarget.querySelector('annotation')?.textContent
+          if(!source)return
+          setCopyNotice('')
+          setFormula(source)
+          requestAnimationFrame(()=>dialog.current?.showModal())
+        }}>{children}</span>
+    },
     a:({href,children,node})=>{
       if(href&&/^https?:\/\//i.test(href)){
         return <a href={href} onClick={event=>{event.preventDefault();onOpen(href)}}>{children}</a>
+      }
+      const citation=href?.match(/^(.+\.pdf)#page=([1-9]\d*)$/i)
+      if(citation&&onCitation&&directory){
+        let path
+        try{path=decodeURIComponent(citation[1]).replace(/^\.\//,'')}catch{return <span>{children}</span>}
+        return <a href={href} onClick={event=>{event.preventDefault();onCitation(path,Number(citation[2]))}}>{children}</a>
       }
       const index=node?.properties.dataReplyPath?rooted:files
       const file=href?index.resolve(href,position,true):undefined
@@ -60,7 +104,7 @@ export function ReplyMarkdown({text,onOpen,onOpenFile,onOpenFolder,files,positio
     },
     pre:CodeBlock,
     p:({children})=><p>{Array.isArray(children)?children.map(renderTitle):renderTitle(children)}</p>
-  }}>{text}</Markdown>
+  }}>{mathDelimiters(text)}</Markdown>
     {folder&&listing?.folder===folder&&(listing.files?.length?<ul aria-label={folder.path}>
       {listing.files.map(file=><li key={file.path}>
         <a className="replyFileLink" href={workspaceFileHref(file.path)} title={file.path}

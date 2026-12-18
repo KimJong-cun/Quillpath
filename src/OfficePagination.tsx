@@ -12,7 +12,7 @@ const wordErrors: Record<string, string> = {
   conversion: 'Word 无法为此文档生成分页预览。',
 }
 const presentationErrors: Record<string, string> = {
-  unavailable: 'PowerPoint 预览需要 Windows 桌面版 EIagent 和本机 Microsoft PowerPoint。',
+  unavailable: 'PowerPoint 预览需要 Windows 桌面版 Quillpath 和本机 Microsoft PowerPoint。',
   'too-large': '演示文件或生成的预览超过大小上限。',
   busy: '正在生成另一份演示的预览，请稍后重试。',
   timeout: '生成 PowerPoint 预览超时，请重试。',

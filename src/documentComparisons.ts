@@ -10,7 +10,7 @@ export type DocumentComparison = {id: string, path: string, before?: File, after
   review?: ComparisonReview, finalOutcome?: DocumentReviewOutcome}
 
 const documentExtension = /\.(docx|md|pdf)$/i
-const ignoredDirectories = new Set(['.git','node_modules','__pycache__'])
+const ignoredDirectories = new Set(['.git','.eiagent','node_modules','__pycache__'])
 
 export function documentFormat(path: string) {
   return path.match(documentExtension)?.[1].toLowerCase()

@@ -1,11 +1,30 @@
 appId: com.eiagent.desktop
-productName: EIagent
-asar: false
+productName: Quillpath
+asar: true
+asarUnpack:
+  - desktop/**/*.py
+  - desktop/pdf-to-word-requirements.txt
+  - '**/*.vbs'
+compression: store
+publish:
+  provider: github
+  owner: KimJong-cun
+  repo: Quillpath
+  releaseType: release
 directories:
   output: release
 files:
   - dist/**/*
-  - desktop/**/*
+  - desktop/*.mjs
+  - desktop/preload.cjs
+  - desktop/pdf-to-word.py
+  - desktop/pdf-to-word-requirements.txt
+  - desktop/office/*.{mjs,vbs,ps1}
+  - desktop/aris/{LICENSE,sources.json,evidence_check.py}
+  - '!**/{test,tests,__tests__,fixtures,examples,benchmark,benchmarks,coverage,__pycache__,.cache}/**/*'
+  - '!**/*.{map,pyc,log,tsbuildinfo}'
+  - '!**/.env*'
+  - '!node_modules/json-schema-traverse/spec/**/*'
   - demos/file-diff/word-pdf.mjs
   - demos/file-diff/word-pdf.vbs
   - LICENSE
@@ -14,11 +33,16 @@ extraResources:
     to: eiagent-runtime
     filter:
       - '**/*'
+      - '!**/.env*'
+      - '!**/{tests,__pycache__,.cache}/**/*'
+afterPack: scripts/release-clean.mjs
 win:
   target: nsis
-  artifactName: EIagent-Setup-${version}-${arch}.${ext}
+  artifactName: Quillpath-Setup-${version}-${arch}.${ext}
 nsis:
   oneClick: false
+  differentialPackage: true
+  include: scripts/installer.nsh
   allowToChangeInstallationDirectory: true
   installerLanguages:
     - zh_CN

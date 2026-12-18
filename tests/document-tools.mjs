@@ -30,6 +30,7 @@ try {
 
   let command
   let repairDocument
+  let packed
   let toolResult
   let tools
   await page.route('https://example.test/v1/chat/completions', async route => {
@@ -40,6 +41,16 @@ try {
     let calls=last.role==='system'&&last.content.includes('缺少原稿')?repairDocument?.(last.content):last.role==='user'?command:undefined
     if (last.role === 'tool') {
       toolResult = last.content
+      if(last.content.startsWith('{"ref":')&&JSON.parse(last.content).tool==='read_result'){
+        const {ref}=JSON.parse(last.content)
+        packed={ref,text:''}
+        calls={name:'read_result',args:{ref,length:6000}}
+      }else if(packed){
+        const part=JSON.parse(last.content)
+        packed.text+=part.text
+        if(part.nextOffset)calls={name:'read_result',args:{ref:packed.ref,length:6000,offset:part.nextOffset}}
+        else{toolResult=packed.text;packed=undefined}
+      }
       const state=last.content.startsWith('{"id":')?JSON.parse(last.content):undefined
       if(state?.running)calls={name:'process_status',args:{id:state.id}}
     }
@@ -257,7 +268,9 @@ try {
     dialog.showOpenDialog = async () => ({canceled:false, filePaths:[directory]})
   },workspace)
   await page.getByRole('button',{name:'选择工作空间'}).click()
-  await page.getByRole('button',{name:'测试工作区',exact:true}).waitFor()
+  await page.getByRole('button',{name:'保存工作空间'}).click()
+  await page.locator('.workspaceIdentity strong').filter({hasText:'测试工作区'}).waitFor()
+  await page.locator('.taskName').first().hover()
   await page.getByRole('button',{name:'重命名任务',exact:true}).click()
   await page.getByLabel('任务名称',{exact:true}).fill('主文档测试')
   await page.getByRole('button',{name:'保存名称',exact:true}).click()

@@ -83,6 +83,6 @@ export function WebReader({url,partition,active,shared,onPage,onLoadError,onShar
       title={shared?'此页已共享。点击停止共享。':'网页读取结果会发送给当前模型供应商。'}>{shared?'停止共享':'共享给 AI'}</button>}
   </div>
     {error&&<p role="alert">网页加载失败：{error}</p>}
-    {desktop?<div className="webViewport" data-shared={shared}><div className="guestHost" ref={host}/></div>:<><small className="webAddress">如网站限制嵌入，请使用 EIagent 桌面版查看原网页。</small>
+    {desktop?<div className="webViewport" data-shared={shared}><div className="guestHost" ref={host}/></div>:<><small className="webAddress">如网站限制嵌入，请使用 Quillpath 桌面版查看原网页。</small>
     <iframe className="webFrame" title={url} src={url} sandbox="allow-scripts allow-forms allow-same-origin" referrerPolicy="no-referrer"/></>}</div>
 }

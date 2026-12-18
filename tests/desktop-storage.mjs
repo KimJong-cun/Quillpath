@@ -19,7 +19,7 @@ let app
 async function mockReply(page, text, history) {
   await page.route(api + '/chat/completions', async route => {
     assert.equal(route.request().headers().authorization, 'Bearer ' + key)
-    if(history) assert.deepEqual(route.request().postDataJSON().messages.map(message => message.content), history)
+    if(history) assert.deepEqual(route.request().postDataJSON().messages.filter(message=>message.role!=='system').map(message => message.content), history)
     await route.fulfill({json:{choices:[{message:{content:text}}]}})
   })
 }
@@ -154,7 +154,7 @@ try {
   await page.locator('input[accept*="application/pdf"]').setInputFiles('tests/fixtures/methods.pdf')
   await page.getByRole('button', {name:/methods\.pdf PDF 文档/}).waitFor()
   await field(page, '消息').fill('尚未发送的草稿')
-  await field(page, '权限模式').selectOption('全部同意')
+  await expect(field(page, '权限模式')).toHaveCount(0)
   const fileWidth = () => page.locator('[data-panel-id="文件"]').evaluate(panel => panel.getBoundingClientRect().width)
   const separator = page.getByRole('separator').first()
   await separator.focus()
@@ -168,7 +168,10 @@ try {
     try {
       const read = db.transaction('history').objectStore('history').get('current')
       const state = await new Promise(resolve => {read.onsuccess = () => resolve(read.result)})
-      return state.tasks[state.index].draft
+      const draft=db.transaction('history').objectStore('history').get('active-draft')
+      const active=await new Promise(resolve=>{draft.onsuccess=()=>resolve(draft.result)})
+      const task=state.tasks[state.index]
+      return active?.id===task.id?active.text:task.draft
     } finally {db.close()}
   })).toBe('尚未发送的草稿')
   await page.evaluate(async () => {
@@ -235,7 +238,7 @@ try {
   await startup.waitFor({state:'detached', timeout:5000})
   await page.getByText('第一条已保存回复', {exact:true}).waitFor()
   assert.equal(await field(page, '消息').inputValue(), '尚未发送的草稿')
-  assert.equal(await field(page, '权限模式').inputValue(), '询问我')
+  await expect(field(page, '权限模式')).toHaveCount(0)
   assert.equal(await field(page, '聊天模型').inputValue(), 'saved-model')
   assert.equal(await field(page, '思考等级').inputValue(), 'high')
   await page.getByRole('button', {name:/methods\.pdf PDF 文档/}).click()
@@ -267,9 +270,11 @@ try {
   await expect(button(page, '重试')).toBeVisible()
 
   const taskRow = name => page.locator('.tasklist > div').filter({has: button(page, name)})
+  await taskRow('新任务').hover()
   await taskRow('新任务').getByRole('button', {name:'重命名任务'}).click()
   await field(page, '任务名称').fill('保留的研究')
   await button(page, '保存名称').click()
+  await taskRow('第一条已保存提问').hover()
   await taskRow('第一条已保存提问').getByRole('button', {name:'删除任务'}).click()
   await button(page, '确认删除').click()
   await expect(page.getByRole('heading', {name:'保留的研究'})).toBeVisible()
@@ -302,7 +307,7 @@ try {
   })
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.reload())
   await expect(button(page, '重试')).toBeVisible({timeout:12000})
-  await expect(page.getByRole('alert')).toContainText('关闭其他 EIagent 窗口')
+  await expect(page.getByRole('alert')).toContainText('关闭其他 Quillpath 窗口')
   await button(page, '重试').click()
   await expect(page.getByRole('heading', {name:'保留的研究'})).toBeVisible()
   console.log('Desktop restart, saved layout, clipboard, interrupted reply and task deletion passed')

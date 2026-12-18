@@ -1,3 +1,4 @@
+import type {AgentState} from './subagent'
 import type {ToolName} from './toolAccess'
 
 export type ToolExecution = {
@@ -29,6 +30,7 @@ export function recordUsage(attempt:ExecutionAttempt,usage?:RequestUsage):Execut
 }
 
 export type ExecutionAttempt = {
+  agents?:AgentState[]
   usage?:UsageTotal
   startedAt: number
   status: 'running' | 'completed' | 'failed' | 'interrupted'
@@ -68,7 +70,10 @@ export function recordTool(attempt: ExecutionAttempt, execution: ToolExecution):
 }
 
 export function interruptExecution(attempt: ExecutionAttempt, stage: string, finishedAt?: number): ExecutionAttempt {
-  return {...attempt, status: 'interrupted', stage, finishedAt, tools: attempt.tools.map(tool =>
+  return {...attempt, status: 'interrupted', stage, finishedAt,
+    agents:attempt.agents?.map(agent=>agent.status==='running'||agent.status==='waiting'
+      ?{...agent,status:'cancelled',stage,finishedAt}:agent),
+    tools: attempt.tools.map(tool =>
     tool.status === 'running' || tool.status === 'waiting'
       ? {...tool, status: 'interrupted', reason: stage, finishedAt}
       : tool)}
@@ -102,6 +107,7 @@ export function toolFailureReason(error: unknown): string {
   if (/^供应商原生搜索失败（HTTP [1-5][0-9]{2}）。$/.test(message)) return message
   const unsupported = /^当前供应商或模型不支持此原生搜索接口（HTTP (400|404|405|422|501)）。可在「设置 → 通用」选择内置浏览器。$/.exec(message)
   if (unsupported) return '原生搜索请求未获支持（HTTP '+unsupported[1]+'）。可在「设置 → 通用」切换为内置浏览器搜索。'
+  if (/^Exa (搜索失败（HTTP [1-5]\d\d）|搜索超时|未返回可核验的网页来源|连接或响应异常|搜索服务暂不可用)$/.test(message)) return message
   if (safeToolErrors.has(message)) return message
   if (/^(未找到工作区目录|未找到工作区文件|未找到文件)：/.test(message)) return '未找到指定的工作区文件或目录'
   if (message.startsWith('磁盘文件已移动、删除或无法读取：')) return '磁盘文件已移动、删除或无法读取'

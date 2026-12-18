@@ -4,8 +4,12 @@ import {watch} from 'node:fs'
 import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {initializeWorkspace, saveAgentMemory} from './init-workspace.mjs'
+import {profile,configure,readGraph,saveGraph} from './project.mjs'
+import {saveAgentMemory} from './init-workspace.mjs'
 import {codingSession} from './coding.mjs'
+import {runExperiment} from './experiment.mjs'
+import {resourceStore} from './research.mjs'
+import {agentFiles} from './agent-files.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 import {officeSession} from './office/session.mjs'
 import {checkNewOutputPaths, publishDelivery} from './workspace-paths.mjs'
@@ -39,6 +43,23 @@ export function registerWorkspaceHandlers(window, checkSender) {
   const roots = new Map()
   let activeId
   const coding = codingSession()
+  const agents = agentFiles()
+  const resources=resourceStore()
+  ipcMain.handle('workspace:agent',async(event,id,action,input)=>{
+    checkSender(event)
+    const check=()=>{if(activeId!==id)throw Error('工作空间已切换')}
+    const root=await resolveEntry(id,[])
+    check()
+    if(action==='experiment')return runExperiment(root,input,check)
+    if(['put','get','audit'].includes(action))return resources(root,action,input)
+    if(action==='merge')return agents.merge(root,input,check)
+    if(action==='stage'){
+      if(!(input.data instanceof ArrayBuffer))throw Error('缺少工作副本')
+      return agents.stage(root,input.agent,input.path,Buffer.from(input.data),check,input.reviewOnly)
+    }
+    if(action==='inspect')return agents.inspect(root,input.copy)
+    throw Error('未知子任务操作')
+  })
   const office = officeSession()
   window.once('closed', () => {void coding.close().catch(console.error)})
   window.once('closed', () => {void office.close().catch(console.error)})
@@ -58,9 +79,11 @@ export function registerWorkspaceHandlers(window, checkSender) {
       default: throw Error('未知 Office 工具操作')
     }
   })
-  ipcMain.handle('workspace:code',async (event,id,name,args)=>{
+  ipcMain.handle('workspace:code',async (event,id,name,args,agent)=>{
     checkSender(event)
-    const root = await resolveEntry(id,[])
+    const workspace=await resolveEntry(id,[])
+    const root=agent?await agents.directory(workspace,agent):workspace
+    if(agent&&name!=='stop_program'&&activeId!==id)throw Error('工作空间已切换')
     switch (name) {
       case 'write_file': return coding.write(root,args.path,args.text)
       case 'run_program': {
@@ -149,12 +172,14 @@ export function registerWorkspaceHandlers(window, checkSender) {
     return root
   }
 
-  function registerRoot(root) {
+  async function registerRoot(root) {
+    const config=await profile(root)
     const id = [...roots].find(([, directory]) => directory === root)?.[0] ?? randomUUID()
     roots.set(id, root)
     activeId = id
     watchRoot(id, root)
-    return {id, name: path.basename(root) || root, identity: identityOf(root), localPath: root}
+    return {id, name: config?.name || path.basename(root) || root, config, legacy:identityOf(root),
+      graph:config&&config.mode!=='general'?await readGraph(root):null, identity:config?.id??identityOf(root), localPath: root}
   }
 
   async function resolveEntry(id, parts) {
@@ -204,7 +229,10 @@ export function registerWorkspaceHandlers(window, checkSender) {
       const prior = await savedRoots()
       if (identity === undefined && !prior.length) return null
       // Only reopen directories previously selected via the native picker.
-      const path = identity === undefined ? prior[0] : prior.find(item => identityOf(item) === identity)
+      let path = identity === undefined ? prior[0] : prior.find(item => identityOf(item) === identity)
+      if(!path)for(const item of prior){
+        if((await profile(item).catch(()=>null))?.id===identity){path=item;break}
+      }
       if (!path) throw Error('请重新选择原目录')
       const root = await openRoot(path)
       if (root !== path) throw Error('目录位置已改变，请重新选择')
@@ -212,6 +240,28 @@ export function registerWorkspaceHandlers(window, checkSender) {
     } finally {
       picking = false
     }
+  })
+
+  let pendingProject
+  ipcMain.handle('workspace:configure',async(event,id,input)=>{
+    checkSender(event)
+    if(picking)throw Error('正在切换工作空间')
+    const pending=pendingProject?.id===id?pendingProject:null
+    const root=pending?.root??(activeId===id?roots.get(id):undefined)
+    if(!root)throw Error('请重新选择目录')
+    picking=true
+    try{
+      if(await openRoot(root)!==root)throw Error('目录发生变化')
+      await configure(root,input,pending?.copy)
+      pendingProject=undefined
+      return await rememberRoot(root,await savedRoots())
+    }finally{picking=false}
+  })
+  ipcMain.handle('workspace:graph',async(event,id,graph)=>{
+    checkSender(event)
+    const root=roots.get(id)
+    if(!root||activeId!==id||graph.mode!==(await profile(root))?.mode||!['ei','journal'].includes(graph.mode))throw Error('科研空间已切换')
+    await saveGraph(root,graph)
   })
 
   ipcMain.handle('workspace:choose', async event => {
@@ -222,8 +272,18 @@ export function registerWorkspaceHandlers(window, checkSender) {
       const selection = await dialog.showOpenDialog(window, {properties: ['openDirectory']})
       if (selection.canceled) return null
       const root = await openRoot(selection.filePaths[0])
-      await initializeWorkspace(root)
-      return await rememberRoot(root, await savedRoots().catch(() => []))
+      const prior=await savedRoots().catch(()=>[])
+      const config=await profile(root)
+      let copy=false
+      if(config)for(const item of prior){
+        if(item!==root&&(await profile(item).catch(()=>null))?.id===config.id){copy=true;break}
+      }
+      if(!config||copy){
+        const id=randomUUID()
+        pendingProject={id,root,copy}
+        return {id,identity:identityOf(root),name:config?.name??path.basename(root),pending:true,copy,config}
+      }
+      return await rememberRoot(root,prior)
     } finally {
       picking = false
     }

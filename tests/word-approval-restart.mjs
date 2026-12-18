@@ -134,6 +134,7 @@ try {
     dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]})
   }, data)
   await page.getByRole('button', {name: '选择工作空间'}).click()
+  await page.getByRole('button',{name:'保存工作空间'}).click()
   await page.getByRole('button', {name: '新建任务'}).click()
   await send('打开论文')
   await expect(approval()).toContainText('切换当前工作稿')
@@ -190,13 +191,14 @@ try {
   await pauseAndRestart('已保存待审稿但模型仍在回复')
   holdWordReply = true
   await approve().click()
-  await expect(suggestions().getByRole('button', {name: '保留', exact: true})).toHaveCount(1)
   await expect.poll(async () => {
     const saved = await savedTask()
     const message = saved.messages.at(-1)
     return [Boolean(saved.document.proposal), message.wordApprovalDone === message.wordApprovalId,
       message.executions.at(-1).tools.at(-1).status, message.working]
   }).toEqual([true, true, 'succeeded', true])
+  // The draft is durable, but readyForReview hides actions while the reply is running.
+  await expect(suggestions()).toHaveCount(0)
   await app.close()
   holdWordReply = false
   await launch()

@@ -8,6 +8,8 @@ try {
   const taskRow = name => page.locator('.tasklist > div').filter({has: button(name)})
   const field = name => page.getByLabel(name, {exact: true})
   const openSample = async () => {
+    const files=button('切换到文件栏')
+    if(await files.isVisible())await files.click()
     const fixtureFolder = button('fixtures', page.locator('aside'))
     if (!await fixtureFolder.isVisible()) await page.locator('input[webkitdirectory]').setInputFiles('tests')
     if (await fixtureFolder.getAttribute('aria-expanded') === 'false') await fixtureFolder.click()
@@ -59,10 +61,13 @@ try {
   if (process.env.EIAGENT_SETTINGS_NARROW_SCREENSHOT) {
     await page.getByRole('dialog').screenshot({path:process.env.EIAGENT_SETTINGS_NARROW_SCREENSHOT})
   }
+  await field('默认展开任务过程').check()
+  await field('界面色调').selectOption('white')
+  await expect(page.locator('html')).toHaveAttribute('data-theme','white')
   await field('界面色调').selectOption('warm')
   await button('关闭设置').click()
   await page.setViewportSize({width:1440,height:900})
-  await expect(page.locator('.messages > h1')).toHaveCSS('font-size', '34px')
+  await expect(page.locator('.chat .panehead h1')).toHaveCSS('font-size', '16px')
   await expect(page.locator('.composer .send')).toHaveCSS('background-color', 'rgb(163, 71, 47)')
   await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgb(250, 243, 231)')
   await expect(page.locator('.preview .readerTools').first()).toHaveCSS('background-color', 'rgb(241, 229, 210)')
@@ -73,16 +78,8 @@ try {
   await button('文件').click()
   await expect(button('添加 PDF 到对话')).toBeVisible()
   await page.keyboard.press('Escape')
-  const permissions = field('权限模式')
-  await permissions.click()
-  await expect(page.getByRole('option', {name:'只读', exact:true})).toBeInViewport()
-  assert.equal(await permissions.evaluate(el => getComputedStyle(el, '::picker(select)').borderRadius), '8px')
-  await page.getByRole('option', {name:'只读', exact:true}).click()
-  await expect(permissions).toHaveValue('只读')
-  await permissions.click()
-  await page.keyboard.press('Escape')
-  await expect(permissions).toBeFocused()
-  for (const name of ['设置', '布局', '关闭文件栏', '关闭对话栏', '关闭预览栏']) {
+  await expect(field('权限模式')).toHaveCount(0)
+  for (const name of ['设置', '布局', '收起侧栏', '关闭对话栏', '关闭预览栏']) {
     const control = button(name)
     await expect(control).toHaveCSS('border-top-left-radius', '6px')
     const box = await control.boundingBox()
@@ -90,7 +87,7 @@ try {
   }
   await expect(page.locator('.workspaceLayout aside')).toHaveCSS('border-top-left-radius', '0px')
   for (const pane of ['.chat', '.preview']) {
-    await expect(page.locator(pane)).toHaveCSS('border-top-left-radius', '16px')
+    await expect(page.locator(pane)).toHaveCSS('border-top-left-radius', '11px')
     await expect(page.locator(pane)).toHaveCSS('border-top-width', '1px')
   }
   await expect(page.locator('.composer .send')).toHaveCSS('border-top-left-radius', '6px')
@@ -141,10 +138,12 @@ try {
     else await route.fulfill({json: {choices: [{message: {content: markdown}}]}})
   })
 
+  await taskRow('新任务').hover()
   await button('重命名任务', taskRow('新任务')).click()
   await field('任务名称').fill('测试占位任务')
   await button('保存名称').click()
   await button('新建任务').click()
+  await taskRow('新任务').hover()
   await button('重命名任务', taskRow('新任务')).click()
   await field('任务名称').fill('研究笔记')
   await button('保存名称').click()
@@ -184,9 +183,11 @@ try {
 
   await button('新建任务').click()
   const temporary = taskRow('新任务')
+  await temporary.hover()
   await button('删除任务', temporary).click()
   await button('取消').click()
   await expect(button('新任务')).toBeVisible()
+  await temporary.hover()
   await button('删除任务', temporary).click()
   await button('确认删除').click()
   await expect(button('新任务')).toHaveCount(0)
@@ -207,6 +208,7 @@ try {
   await expect(activity).toHaveJSProperty('open',true)
   await activity.locator('summary').click()
   await expect(activity).toHaveJSProperty('open',false)
+  await taskRow('测试占位任务').hover()
   await button('删除任务', taskRow('测试占位任务')).click()
   await button('确认删除').click()
   finishReply()
@@ -214,7 +216,7 @@ try {
   await expect(page.getByRole('heading', {name: '研究笔记'})).toBeVisible()
 
   const separator = page.getByRole('separator').first()
-  const closeFiles = button('关闭文件栏')
+  const closeFiles = button('收起侧栏')
   const handle = await separator.boundingBox()
   const before = await closeFiles.boundingBox()
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 80)

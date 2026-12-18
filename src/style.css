@@ -89,6 +89,8 @@
 .fileMarkdown,.filePreviewStatus{padding:14px 20px}
 .fileMarkdown{max-width:850px;margin:0 auto}
 .docxPreview:not([hidden]){display:block;flex:1;min-height:0;width:100%;border:0}
+.filePreviewImage{display:flex}
+.filePreviewImage img{flex:none}
 .imagePreview{display:block;max-width:100%;height:auto;margin:auto}
 .sourcePreview{display:flex;min-width:max-content;padding:12px 0;color:var(--ink)}
 .sourcePreview pre{margin:0;padding:0 16px;font:13px/1.65 'Cascadia Mono',Consolas,monospace;tab-size:4}
@@ -214,10 +216,15 @@
 .projectFilesHeading{display:flex;align-items:center;justify-content:space-between}
 .projectFilesHeading button{padding:3px}
 .projectFilesHeading svg{width:14px;height:14px}
+.composer .send + .send{margin-left:6px}
+.followUp{margin-bottom:10px}
+.followUp small{color:var(--muted)}
 .chatImages{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .chatImage{position:relative}
 .chatImage img{display:block;width:88px;height:64px;object-fit:contain;background:#fff;border:1px solid var(--edge);border-radius:6px}
-.chatImage button{position:absolute;top:2px;right:2px;padding:2px;background:#fff}
+.chatImageOpen{display:block;padding:0;cursor:zoom-in}
+.chatImageOpen:hover img{border-color:var(--accent)}
+.chatImageRemove{position:absolute;top:2px;right:2px;padding:2px;background:#fff}
 .previewTabMenu{position:absolute;top:calc(100% + 4px);right:5px;width:min(320px,calc(100% - 10px));max-height:min(350px,50vh);overflow:auto;padding:5px;background:var(--wash);border:1px solid var(--edge);border-radius:8px;box-shadow:0 8px 24px #30271b26}
 .previewTabMenu button{width:100%;text-align:left;padding:7px;font-size:12px}
 .previewTabMenu button[aria-current=true]{background:var(--hover);color:var(--ink)}
@@ -1092,3 +1099,8 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
     width: 0; padding: 0; border: 0; margin: 0; overflow: hidden;
   }
 }
+
+.agentTree { margin:6px 0; padding-inline-start:10px; border-inline-start:2px solid currentColor; overflow-wrap:anywhere }
+.agentTree details { padding-block:4px }
+.agentTree summary { cursor:pointer; font-weight:500 }
+.agentTree button { font:inherit; color:inherit; border:1px solid currentColor; border-radius:6px; background:transparent; cursor:pointer }

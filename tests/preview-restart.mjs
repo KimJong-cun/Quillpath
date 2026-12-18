@@ -21,8 +21,9 @@ async function choose(id){
   await app.evaluate(({dialog},path)=>{
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})
   },path)
-  await page.locator('button.local').click()
-  await expect(selector).toHaveAttribute('title',path)
+  await selector.selectOption('open-folder')
+  await page.getByRole('button',{name:'保存工作空间'}).click()
+  await expect(selector.locator('option:checked')).toHaveText(path)
   return selector.inputValue()
 }
 try{

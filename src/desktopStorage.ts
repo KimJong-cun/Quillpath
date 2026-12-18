@@ -1,5 +1,5 @@
 import type {Config, ToolCursor} from './Providers'
-import type {ContextSummary} from './conversationContext'
+import type {ContextMessage,ContextSummary} from './conversationContext'
 import type {DocumentComparison, DocumentReviewOutcome} from './documentComparisons'
 import type {DesktopWorkspaceBridge, WorkspaceFileReference} from './workspaceFiles'
 import type {DocumentDraft, DocumentSource} from './documents'
@@ -22,11 +22,18 @@ export type RestoredWordApproval = {checkpoint: WordCheckpoint, decision: boolea
 declare global {
   interface Window {
     eiagentDesktop?: {
+      windowControls?: {
+        run(action:'state'):Promise<boolean>
+        run(action:'toggle'|'minimize'|'close'):Promise<void>
+        subscribe(callback:(value:boolean)=>void):()=>void
+      }
+      updates?:import('./Updates').UpdateBridge
       protectProviderKey(key: string): Promise<string>
       readProviderKey(encrypted: string): Promise<string>
       codex: {
         provider(): Promise<{name:string,base:string,model:string,responses:boolean,encryptedKey?:string}>
         skills(): Promise<{id:number,name:string}[]>
+        resource?(skill:{name:string,text:string},path:string):Promise<string>
         skill(id:number): Promise<string>
       }
       previewWordPdf(bytes: ArrayBuffer): Promise<OfficePdfResult>
@@ -61,8 +68,11 @@ export type Message = {
   reviewedFiles?: ReviewedFile[]
   attachments?: number[]
   pastedImages?: File[]
+  followUps?: ContextMessage[]
+  sentFollowUps?: number
   images?: WorkspaceFileReference[]
   workspaceOutputs?: WorkspaceFileReference[]
+  paperRecord?:string
   deliveries?: WorkspaceFileReference[]
   replyWorkspace?: string
   stages?: string[]
@@ -147,8 +157,17 @@ export async function openConversationStorage() {
       transaction.objectStore('history').put(config, 'providers')
       await committed(transaction)
     },
+    async saveDraft(id:string,text:string){
+      const tx=db.transaction('history','readwrite')
+      tx.objectStore('history').put({id,text},'active-draft')
+      await committed(tx)
+    },
     async read(): Promise<Conversations | undefined> {
-      const state: StoredConversations | undefined = await request(db.transaction('history').objectStore('history').get('current'))
+      const history=db.transaction('history').objectStore('history')
+      const [state,draft]=await Promise.all([
+        request<StoredConversations|undefined>(history.get('current')),
+        request<{id:string,text:string}|undefined>(history.get('active-draft'))
+      ])
       if (!state?.tasks.length) return
       const pdfs = db.transaction('pdfs').objectStore('pdfs')
       const attachments = await Promise.all(state.attachmentIds.map(async id => {
@@ -158,7 +177,7 @@ export async function openConversationStorage() {
       }))
       const savedTasks = state.version === 2 ? state.tasks : state.tasks.map(removeLegacySample)
       const tasks = savedTasks.map(task => ({
-        ...task,
+        ...task,draft:draft&&task.id===draft.id?draft.text:task.draft,
         messages: task.messages.map(message => {
           if (message.working) {
             const notice = '应用关闭，回复已中断'
@@ -181,6 +200,7 @@ export async function openConversationStorage() {
       const history = transaction.objectStore('history')
       const attachmentIds = attachments.map(attachment => attachment.id)
       const activeIds = new Set(attachmentIds)
+      history.delete('active-draft')
       const prior = history.get('current')
       prior.onsuccess = () => {
         if(prior.result?.tasks?.some((item:Task)=>!item.projectId)){

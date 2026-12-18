@@ -122,12 +122,15 @@ function PageCanvas({source, label}: {source: PDFPageProxy, label: string}) {
   </>
 }
 
-export function Reader({url, source, wordExportName, position, onPosition, presentation = false, toolbarAction}: {
+export function Reader({url, target, onTarget, source, wordExportName, position, onPosition, presentation = false, toolbarAction}: {
+  target?:{page:number}, onTarget?:()=>void,
   url: string, source?: WorkspaceFile, wordExportName?: string, position?: ReadingPosition, onPosition: (position: ReadingPosition) => void,
   presentation?: boolean, toolbarAction?: React.ReactNode,
 }) {
   const label = presentation ? 'PowerPoint' : 'PDF'
   const reading = useRef(position ?? start)
+  const [spread,setSpread]=useState(false)
+  const [outline,setOutline]=useState<{title:string,page:number}[]>([])
   const [pages, setPages] = useState<Page[]>([])
   const [page, setPage] = useState(reading.current.page)
   const [zoom, setZoom] = useState(reading.current.zoom)
@@ -143,6 +146,7 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
     let localUrl: string | undefined
     let task: ReturnType<typeof import('./pdfDocument').getDocument> | undefined
     setPages([])
+    setOutline([])
     setNearby(new Set())
     setError('')
     setPdfUrl(url)
@@ -157,6 +161,26 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
       }
       task = getDocument(localUrl ?? url)
       const pdf = await task.promise
+      if(!presentation)void (async()=>{
+        const nodes=await pdf.getOutline()
+        if(!nodes?.length)return
+        const items:{title:string,page:number}[]=[]
+        async function visit(entries:typeof nodes){
+          for(const node of entries){
+            if(!active)return
+            try{
+              const dest=typeof node.dest==='string'?await pdf.getDestination(node.dest):node.dest
+              if(dest?.length){
+                const index=typeof dest[0]==='number'?dest[0]:await pdf.getPageIndex(dest[0])
+                if(index>=0&&index<pdf.numPages)items.push({title:node.title,page:index+1})
+              }
+            }catch{/* Skip a broken bookmark without losing the remaining outline. */}
+            if(node.items?.length)await visit(node.items)
+          }
+        }
+        await visit(nodes)
+        if(active)setOutline(items)
+      })().catch(()=>{})
       // Reserve each page's actual height before restoring scroll or rendering canvases.
       const layouts = await Promise.all(Array.from({length: pdf.numPages}, async (_, index) => {
         try {
@@ -219,7 +243,7 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
     const top = scroller.scrollTop
     if (!elements?.length || top === lastScrollTop.current) return
     if (top > 0 && top + scroller.clientHeight >= scroller.scrollHeight - 1) {
-      savePosition(elements.length, scroller)
+      savePosition(spread?Math.ceil(elements.length/2)*2-1:elements.length, scroller)
       return
     }
     // Find the page at the upper third of the reader without measuring every page.
@@ -231,7 +255,7 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
       if ((elements[middle] as HTMLElement).offsetTop <= anchor) first = middle
       else last = middle - 1
     }
-    savePosition(first + 1, scroller)
+    savePosition(spread?first-first%2+1:first+1, scroller)
   }
 
   function goToPage(nextPage: number) {
@@ -248,6 +272,13 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
     scroller.scrollTop = target.offsetTop
     savePosition(nextPage, scroller)
   }
+
+  useLayoutEffect(()=>{
+    if(!target||!pages.length)return
+    goToPage(Math.min(pages.length,Math.max(1,target.page)))
+    onTarget?.()
+  },[pages,target])
+  useLayoutEffect(()=>{if(pages.length)goToPage(reading.current.page)},[spread])
 
   function changeZoom(nextZoom: Zoom) {
     reading.current = {...reading.current, zoom: nextZoom}
@@ -266,11 +297,21 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
       </div>
     })
   }, [pages, presentationPage, nearby, label])
+  const firstPage=spread?page-(page-1)%2:page
+  const lastPage=spread?Math.min(firstPage+1,pages.length):page
   return <>
     <div className="readerTools">
-      <button aria-label="上一页" disabled={page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft/></button>
-      <output aria-label={label + ' 当前页'}>{page} / {pages.length || '…'}</output>
-      <button aria-label="下一页" disabled={page >= pages.length} onClick={() => goToPage(page + 1)}><ChevronRight/></button>
+      {!presentation&&pages.length>0&&<>
+        <select className="pdfOutline" aria-label="PDF 目录" value="" onChange={event=>goToPage(Number(event.target.value))}>
+          <option value="" disabled>目录</option>
+          {outline.map((item,i)=><option value={item.page} key={i}>{item.title} · {item.page}</option>)}
+          {pages.map((_,i)=><option key={'p'+i} value={i+1}>第 {i+1} 页</option>)}
+        </select>
+        <button aria-pressed={spread} onClick={()=>setSpread(!spread)}>双页</button>
+      </>}
+      <button aria-label="上一页" disabled={firstPage <= 1} onClick={() => goToPage(firstPage - (spread?2:1))}><ChevronLeft/></button>
+      <output aria-label={label + ' 当前页'}>{firstPage}{lastPage>firstPage?'–'+lastPage:''} / {pages.length || '…'}</output>
+      <button aria-label="下一页" disabled={lastPage >= pages.length} onClick={() => goToPage(lastPage + 1)}><ChevronRight/></button>
       <i/>
       <PreviewZoom zoom={zoom} onChange={changeZoom}/>
       {!!pages.length && wordExportName && pdfUrl && <PdfToWord url={pdfUrl} name={wordExportName}/>}
@@ -281,7 +322,7 @@ export function Reader({url, source, wordExportName, position, onPosition, prese
       onScroll={presentation ? undefined : event => updateFromScroll(event.currentTarget)}>
       {error ? <div role="alert">{error}</div> : !pages.length
         ? <div className="pdfLoading loadingStatus" role="status">正在加载 {label}…</div>
-        : <div ref={stack} className="pdfPages" style={{width: `${zoom === 'auto' ? 100 : zoom}%`}}>
+        : <div ref={stack} className={spread?"pdfPages spread":"pdfPages"} style={{width: `${zoom === 'auto' ? 100 : zoom}%`}}>
         {pageElements}
       </div>}
     </div>

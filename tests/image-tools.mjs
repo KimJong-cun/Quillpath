@@ -84,7 +84,8 @@ try {
   }
   await select(workspace)
   await page.getByRole('button', {name:'选择工作空间'}).click()
-  await expect(page.getByRole('button', {name:'测试项目', exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'保存工作空间'}).click()
+  await expect(page.locator('.workspaceIdentity strong').filter({hasText:'测试项目'})).toBeVisible()
   async function openImages() {
     await page.getByRole('button', {name:'设置', exact:true}).click()
     await page.getByRole('button', {name:'图片扩展', exact:true}).click()

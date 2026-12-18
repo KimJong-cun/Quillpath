@@ -67,7 +67,7 @@ export function ProviderSkills({bridge,provider,enabled,onChange,onUseForImages}
 
   return <section className="providerSkills" aria-labelledby="provider-skills-title">
     <h3 id="provider-skills-title">Skills</h3>
-    <p className="settingsHint">当前配置为「{provider.trim()||'新供应商'}」。保存后，已启用 Skill 的文本会随对话发送给该模型供应商。</p>
+    <p className="settingsHint">当前配置为「{provider.trim()||'新供应商'}」。保存后，只发送已启用 Skill 的名称与简介。模型按需读取正文及关联文本，读取脚本不会执行它。</p>
     <div className="skillToolbar">
       <div className="skillSearch"><Search aria-hidden="true"/><input type="search" aria-label="搜索 Skill" placeholder="搜索本机 Skill" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault()}}/></div>
       <button type="button" disabled={scanning} onClick={()=>void scan()}><RefreshCw aria-hidden="true"/>重新扫描</button>

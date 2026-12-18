@@ -137,7 +137,9 @@ function Timeline({attempt}:{attempt:ExecutionAttempt}) {
       <ToolGroup key={'group-'+tool.id} tools={tools.slice(i,end)}/>)
     i=end
   }
-  return rows.length?<ul className="executionTools" aria-label="任务过程">{rows}</ul>:null
+  return <>
+    {!!rows.length&&<ul className="executionTools" aria-label="任务过程">{rows}</ul>}
+  </>
 }
 
 function Elapsed({attempt}:{attempt:ExecutionAttempt}) {
@@ -252,20 +254,71 @@ function TokenUsage({attempt,fields}:{attempt:ExecutionAttempt,fields:ActivityFi
   </span>
 }
 
-export function ReplyActivity({message,activeStep,fields=defaults}:{message:Message,activeStep?:string,fields?:ActivityField[]}) {
+type AgentRow=NonNullable<ExecutionAttempt['agents']>[number]
+type Inspect=(agent:AgentRow)=>void
+const agentLabels={waiting:'等待中',running:'执行中',completed:'已完成',failed:'失败',cancelled:'已取消'}
+function AgentTree({agents,parent,stop,inspect}:{agents?:AgentRow[],parent?:string,stop?:(id:string)=>void,inspect?:Inspect}){
+  const items=agents?.filter(a=>a.parentId===parent)
+  if(!items?.length)return null
+  return <div className="agentTree agentCards">{items.map(agent=>{
+    const active=agent.status==='running'||agent.status==='waiting'
+    const step=agent.plan.find(item=>item.status==='in_progress')?.step
+    return <details className="agentCard" key={agent.id}>
+      <summary title={agent.task}>
+        <strong>{agent.task}</strong>
+        <span className={'agentCardState '+agent.status}>{agentLabels[agent.status]}</span>
+        {active&&<span className="agentStep">{step||agent.stage}</span>}
+        <small><Elapsed attempt={{...agent,status:active?'running':'completed'}}/></small>
+      </summary>
+      <div className="agentCardBody">
+        <div>{agent.task}</div>
+        <div className="agentCardMeta">{agent.model} · {agent.tokens} Tokens{agent.outputs.length>0&&` · ${agent.outputs.length} 个副本`}</div>
+        <AgentPlan agent={agent}/>
+        <div className="agentCardActions">
+          {inspect&&<button type="button" onClick={()=>inspect(agent)}>查看详情</button>}
+          {active&&stop&&<button type="button" onClick={()=>stop(agent.id)}>停止子任务</button>}
+        </div>
+        <AgentTree agents={agents} parent={agent.id} stop={stop} inspect={inspect}/>
+      </div>
+    </details>
+  })}</div>
+}
+function AgentPlan({agent}:{agent:AgentRow}){
+  return <>{agent.stage&&<p>{agent.stage}</p>}{agent.preview&&<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{agent.preview}</p>}{agent.plan.map((item,i)=><div key={i}>
+    {({pending:'待办',in_progress:'进行中',completed:'已完成'})[item.status]} · {item.step}
+  </div>)}</>
+}
+export function AgentDetail({agent}:{agent:AgentRow}){
+  const [view,setView]=useState('概览')
+  return <section className="agentDetail" aria-label="子任务详情">
+    <small>{agentLabels[agent.status]} · {calendar.format(agent.startedAt)}</small>
+    <h2>{agent.task}</h2>
+    <nav>{['概览','上下文','执行记录','成果'].map(name=><button key={name} aria-pressed={name===view} onClick={()=>setView(name)}>{name}</button>)}</nav>
+    {view==='概览'&&<>
+      <p>{agent.model||'模型未记录'} · {agent.tokens} Tokens</p>
+      <AgentPlan agent={agent}/>
+    </>}
+    {view==='上下文'&&<><strong>委派要求</strong><p>{agent.task}</p><p>当前记录不包含继承的消息、技能和记忆，无法确认实际加载范围。</p></>}
+    {view==='执行记录'&&(agent.tools.length?<ul className="executionTools">{agent.tools.map(tool=><ToolRow tool={tool} key={tool.id}/>)}</ul>:'暂无工具调用记录')}
+    {view==='成果'&&(agent.outputs.length?<><p>以下是工作副本，不代表已验收。</p>{agent.outputs.map(item=><p key={item.copy}>{item.copy}</p>)}</>:'暂无工作副本')}
+  </section>
+}
+
+export function ReplyActivity({message,inspect,activeStep,stop,fields=defaults}:{message:Message,inspect?:Inspect,activeStep?:string,stop?:(id:string)=>void,fields?:ActivityField[]}) {
   const attempts=message.executions??[]
   const current=attempts.at(-1)
   if(!current&&!message.stages?.length&&!message.reasoning)return null
   const tools=current?.tools??[]
   const failed=tools.filter(t=>t.status==='failed').length
   const other=tools.filter(t=>t.status==='rejected'||t.status==='interrupted').length
-  const hasHistory=attempts.length>1||tools.length||current?.summaries?.length||message.reasoning||message.stages?.length
-  return <details open={fields.includes('expanded')} className="replyActivity" data-working={message.working}>
+  const hasHistory=attempts.length>1||current?.agents?.length||tools.length||current?.summaries?.length||message.reasoning||message.stages?.length
+  return <><details open={fields.includes('expanded')} className="replyActivity" data-working={message.working}>
     <summary title={current?'开始于 '+calendar.format(current.startedAt):undefined}>
       <span className="executionLabel">任务过程</span>
       <span><span role="status">{message.working&&current?liveStatus(current,activeStep):current?.stage??message.notice??message.stages?.at(-1)}</span>
         {current&&<>{fields.includes('elapsed')&&<Elapsed attempt={current}/>}<TokenUsage attempt={current} fields={fields}/></>}
         {fields.includes('tools')&&!!tools.length&&<> · {tools.length} 项操作</>}
+        {!!current?.agents?.length&&<> · {current.agents.length} 个子任务</>}
         {fields.includes('failed')&&!!failed&&<span className="executionFailure"> · {failed} 项失败</span>}
         {fields.includes('other')&&!!other&&<> · {other} 项未完成</>}
       </span>
@@ -277,11 +330,12 @@ export function ReplyActivity({message,activeStep,fields=defaults}:{message:Mess
       </div>}
       {attempts.slice(0,-1).map((attempt,index)=><details className="executionPrevious" key={index}>
         <summary>第 {index+1} 次 · {attemptLabels[attempt.status]}<TokenUsage attempt={attempt} fields={fields}/></summary>
-        <div className="executionPreviousBody">{attempt.stage}<Timeline attempt={attempt}/></div>
+        <div className="executionPreviousBody">{attempt.stage}<Timeline attempt={attempt}/><AgentTree agents={attempt.agents} inspect={inspect}/></div>
       </details>)}
       {current?<>{attempts.length>1&&<small>第 {attempts.length} 次</small>}<Timeline attempt={current}/></>:message.stages&&<ol className="executionLegacy">
         {message.stages.map((entry,i)=><li key={i}>{entry}</li>)}
       </ol>}
     </div>:<div className="executionHistory">{current&&<>开始于 {calendar.format(current.startedAt)}</>}</div>}
   </details>
+  <AgentTree agents={current?.agents} stop={stop} inspect={inspect}/></>
 }

@@ -93,6 +93,7 @@ pages[0].save(sys.argv[1], save_all=True, append_images=pages[1:], resolution=96
     }, {workspace, output})
     const page = await app.firstWindow()
     await page.getByRole('button', {name: '选择工作空间'}).click()
+  await page.getByRole('button',{name:'保存工作空间'}).click()
     await page.locator('.tree').getByRole('button', {name: '中文扫描.pdf', exact: true}).click()
     await expect(page.getByLabel('PDF 第 1 页')).toHaveAttribute('data-ready', 'true')
     await expect(page.getByRole('link', {name: '下载 PDF'})).toHaveCount(0)

@@ -1,4 +1,124 @@
-# EIagent 开发交接
+# Quillpath 开发交接
+
+## 自动授权、Exa、流式预览与计划收尾（未编号）
+
+src/main.tsx、toolAccess.ts、browserTools.ts：默认全部同意，移除模式选择，手动停止共享后同页禁止自动恢复。src/webSearch.ts、Providers.tsx、execution.ts：默认采用 pi-web-access 同款 Exa MCP 搜索，兼容已存联网偏好。计划根据执行进展重新提醒，无进展保留部分答复。src/replyStream.ts、subagent.ts、ReplyActivity.tsx：首段及时刷新，子任务增量预览。同步 docs/usage.md。
+
+改前 tests/web-regression.mjs 复现全部同意仍弹窗。npm.cmd run build、npm.cmd run check:deps 通过。node tests/ 下 web-regression、flow-loop、stream、agent-card、browser-sharing、agent-tree、subagent、agent-delivery、workbench 通过，desktop-storage 改为读取 active-draft 后复测通过，basic-ui 在 Vite preview 通过。源码桌面版 IndexedDB 读取已启用配置，muze gpt-6-luna 真实 SSE 返回 HTTP 200；独立测试调用 requestReply，仅授权搜索，实际调用 Exa 成功并返回 MDN 来源。未做全套回归；部分旧测试依赖已移除的权限选择器，需要迁移。未重新打包。
+
+## 子 Agent 停止确认与验收（未编号）
+
+src/agentWorkspace.ts、src/subagent.ts、src/Providers.tsx、docs/usage.md：同一程序复用停止请求，确认退出再交接；失败或超时 10 秒则阻止本轮后续委派。tests/agent-stop.mjs 修复前复现 B 提前启动，修复后延迟、异常、仍运行、超时、迟到启动、真实本地 Node 子进程六项通过。npm.cmd run build、npm.cmd run check:deps 及 node tests/ 下 agent-stop、subagent、agent-tree、agent-workspace、agent-delivery、context-resources、agent-memory、coding、agent-card 九个 .mjs 脚本通过。日志 .codex/accept-agent/final-results.log。未调用真实供应商，下一步真实模型端到端验证。
+
+## 子 Agent 生命周期第三阶段（未编号）
+
+src/subagent.ts、src/Providers.tsx、src/flow.ts：reviewer 强制 none、不加载供应商自定义提示词及 Skill，完成即关闭。普通角色仍可续用。同步 docs/usage.md、docs/agent-lifecycle.md。tests/subagent.mjs 改前复现 reviewer 返回 ready=true；改后 node tests/subagent.mjs、node tests/agent-tree.mjs、node tests/context-resources.mjs、node tests/agent-workspace.mjs、npm.cmd run build、npm.cmd run check:deps 通过。未实测真实供应商；显式材料、追加指令和可读文件不保证盲评。下一步接入主 Agent 成果验收与证据记录。
+
+## 子 Agent 生命周期第二阶段（未编号）
+
+src/subagent.ts、src/Providers.tsx、src/flow.ts、src/main.tsx：新增 continue_agent、close_agent。同一回复保留一个待命实例，沿用消息、工具记录、工作稿及资源；新任务开始时自动替换。结构化论文任务完成后关闭。同步 docs/usage.md、docs/agent-lifecycle.md。tests/subagent.mjs 改前缺少 ready，改后 node tests/subagent.mjs、node tests/agent-tree.mjs、node tests/agent-workspace.mjs、node tests/agent-delivery.mjs、npm.cmd run build、npm.cmd run check:deps 通过。未验证真实供应商。下一步强制隔离独立评审上下文。
+
+## 子 Agent 生命周期第一阶段（未编号）
+
+src/subagent.ts、src/Providers.tsx、src/flow.ts：仅主 Agent 可委派，每次回复共享一个执行名额，按提交顺序调度，停止后等清理结束再释放。同步 docs/usage.md、docs/agent-lifecycle.md。tests/subagent.mjs 改前复现三个同时运行；改后 node tests/subagent.mjs、node tests/agent-tree.mjs、npm.cmd run check:deps、npm.cmd run build 通过。未实测真实供应商。下一步实现待命、继续和关闭，当前完成即释放。
+
+## 2026-12-18 子任务卡片与右栏详情（未编号）
+
+src/ReplyActivity.tsx、main.tsx、style.css、workbench.css：卡片移出默认折叠的任务过程，右栏复用预览区域。tests/agent-card.mjs 改用 Vite preview 与 Edge 模拟委派，改前卡片隐藏，改后通过；npm.cmd run build、npm.cmd run check:deps、node tests/agent-tree.mjs 通过。已检查三主题截图。下一步补充实际上下文和验收事件，未验证真实供应商。
+
+## 2026-12-18 子 Agent UI 首版卡片（未编号）
+
+src/ReplyActivity.tsx 与 src/style.css 将旧的子 Agent 树改为可折叠执行卡片：显示阶段、状态、耗时、模型、Token、步骤进度、成果数量和停止操作；保留嵌套记录兼容及旧字段。支持窄窗口换行和三种主题。未接入新的生命周期接口、右栏详情或真实验收状态。
+
+npm.cmd run build、npm.cmd run check:deps 通过。新增 tests/agent-card.mjs 的初步脚本未完成验证，未计入通过测试。下一步先在 Vite preview/真实工作台复测卡片，再接右栏详情。
+
+## 2026-12-18 子 Agent 生命周期设计（未编号）
+
+[架构与流程图](agent-lifecycle.md)记录已确认方向：单活动子实例、按需复用、独立评审强制隔离。已回读标题和章节，未验证图形渲染，未改运行逻辑。下一步讨论现有工作台交互。
+
+## 2026-12-16 智能体定时进度汇报（未编号）
+
+src/main.tsx、execution.ts、WorkbenchControls.tsx、ReplyActivity.tsx、workbench.css 和 docs/usage.md 增加每次任务独立的 30 秒状态快照、最新汇报和历史列表。npm.cmd run build、node tests/progress-reports.mjs、node tests/workbench.mjs 通过。Edge 模拟时钟覆盖第 30 和 60 秒、完成、切换任务及手动停止。未重新打包，下次验证 Windows 后台计时。
+
+## 2026-12-16 窄窗口、模型菜单及公式显示（未编号）
+
+0.1.6 已在 KimJong-cun/Quillpath 发布并校验三个附件。以下调整仅在本地。src/main.tsx、workbench.css 在宽度小于 820 CSS 像素时改用单栏切换，宽屏限制侧栏最小宽度，模型菜单复用主题选择器。ReplyMarkdown.tsx 兼容反斜线括号公式。更新 docs/usage.md 和 tests/{basic-ui,providers,reply-math,narrow-ui}.mjs。npm.cmd run build、node tests/reply-math.mjs、node tests/narrow-ui.mjs 及 Vite preview 下 node tests/basic-ui.mjs、node tests/providers.mjs 通过。Edge 截图 release/narrow.png。下次打包后验证 Windows 缩放和真实对话。
+
+## 2026-12-16 PKG-001、PKG-002 安装优化及 GitHub 在线更新（新增需求未编号）
+
+0.1.6 在 electron-builder.yml、scripts/installer.nsh、scripts/release-clean.mjs、scripts/pack-icons.py 启用 ASAR、图标归档、内容检查及滚动进度。desktop/main.mjs、preload.cjs、updater.mjs、src/Updates.tsx、main.tsx、desktopStorage.ts 接入 electron-updater。Python、VBS 和 OCR 清单走解包路径。差分模式内部 7z 强制 normal。release/Quillpath-0.1.6 仅含三个发布文件，未上传，未签名。
+
+npm.cmd run build、npm.cmd run check:deps、node tests/updates.mjs、node tests/release-clean.mjs、node tests/desktop-storage.mjs 通过。使用已有 .package-runtime/runtime 及缓存 Electron 39.8.10 ZIP 调用 electron-builder --win nsis --x64 --publish never。7za 提示内嵌归档后有额外数据，解出 2050 个文件与 win-unpacked 逐一比对一致。node tests/packaged-updates.mjs release/audit016 通过，关闭 OCR 下载，临时目录已清理。下一步验证真实安装进度、耗时、旧版数据保留及签名。KimJong-cun/Quillpath 匿名查询 404，待公开可读后验证差分升级与回退。
+
+## 2026-12-16 英文品牌改名（未编号）
+
+主界面、窗口、提示文案及使用说明改用 Quillpath。入口 Quillpath.cmd，保留原启动脚本兼容既有快捷方式。涉及 index.html、src/main.tsx、Providers.tsx、WebReader.tsx、OfficePagination.tsx、desktop/main.mjs、init-workspace.mjs、office/excel-com.ps1、electron-builder.yml、README.md 和 docs/usage.md。应用 ID、协议、存储键、目录及历史版本记录不变。npm.cmd run build、node tests/workbench.mjs、node tests/desktop-storage.mjs、Vite preview 下 node tests/workspace.mjs 通过。未打包，发布前需验证安装版升级。
+
+## 2026-12-16 UI-001 至 UI-008、IMG-002、AGENT-002 主界面
+
+src/main.tsx、WorkbenchControls.tsx、TaskResults.tsx、workbench.css 调整三栏、输入区、任务分组和成果入口。Providers.tsx、subagent.ts、ReplyActivity.tsx 增加极简白色和运行时子任务控制。Reader.tsx、FilePreview.tsx、ReplyMarkdown.tsx、flow.ts 支持 PDF 双页和工作区引用跳页、图片交互和公式放大复制。保留暖色浅色、暖灰夜间及原有用户选择。用法见 docs/usage.md。
+
+npm.cmd run build、npm.cmd run check:deps、node tests/rail-layout.mjs src --header、node tests/workbench.mjs 通过。Vite preview 下分别执行 node tests/basic-ui.mjs、node tests/providers.mjs、node tests/workspace.mjs 通过。逐项运行 node tests/<名称>.mjs，workspace-output、clipboard-images、desktop-preview、desktop-storage、agent-tree、subagent、flow-loop、flow、auto-context、agent-delivery、paper-delivery、word-approval-restart、reply-math 通过。workspace-output 曾在并行测试时等待目录超时，单独及最终串行复测通过。三种主题的模拟任务截图见 .math-review/workbench-{warm,night,white}.png。下一步实测真实模型给出的 PDF 引用和包含多级书签的长文档。未生成安装包。
+
+## 2026-12-16 AGENT-002 运行中补充、子模型设置及 IMG-002 居中
+
+src/main.tsx、desktopStorage.ts、Providers.tsx、flow.ts 支持按任务保存运行中的文字和图片补充，在主模型下一次请求按序交付。未启动的工具由模型重新判断。供应商可设置子 Agent 默认模型，留空继承，显式委派参数优先。src/FilePreview.tsx 和 style.css 让图片在右栏居中。用法见 docs/usage.md。
+
+npm.cmd run build、npm.cmd run check:deps 通过。Vite preview 下 node tests/providers.mjs 通过。逐项运行 node tests/<名称>.mjs，clipboard-images、subagent、flow、flow-loop、auto-context、agent-tree、stream、usage-total、word-approval-restart、desktop-preview 均通过。覆盖连续追加、默认与显式模型、同批未执行工具及大图居中缩放。使用模拟供应商，下一步验证真实模型的委派决策。
+
+## 2026-12-16 IMG-002 对话图片沿用右侧预览栏
+
+src/ChatImages.tsx、src/main.tsx 和 src/style.css 接入现有 FilePreview，按任务和图片对象复用标签，移除草稿图片时关闭对应标签。见 docs/usage.md。tests/clipboard-images.mjs 改前复现右栏未打开。npm.cmd run build、node tests/clipboard-images.mjs、npm.cmd run check:deps 通过，覆盖收起后打开、同名图切换、发送、移除和重启后预览。下一步可用实际大尺寸截图检查窄栏阅读体验。
+
+## 2026-12-16 大括号和学科公式测试（未编号）
+
+tests/reply-math.mjs 增加 16 个独立公式和 1 个行内集合，node tests/reply-math.mjs 通过。node .math-review/subjects.mjs 使用 Edge 检查 1160 和 320 像素视口，窄屏 4 个公式可局部滚动，无纵向裁切。截图见 .math-review/subjects.png。下一步用真实模型验证流式输出。
+
+## 2026-12-16 统一对话公式（未编号）
+
+src/Providers.tsx 的公共提示词统一要求双美元符号，src/ReplyMarkdown.tsx 关闭单美元符号解析，移除旧格式转换。详见 docs/usage.md。旧消息不迁移。npm.cmd run build 通过。node tests/reply-math.mjs、node tests/auto-context.mjs、node tests/stream.mjs、node tests/clipboard-images.mjs 均通过。开发页面首次加载超时，改用 Vite preview 运行 node tests/providers.mjs 通过，验证模拟请求和两种公式排版。下一步用真实模型检查格式遵循情况和流式未闭合公式的显示。
+
+## 2026-12-15 对话公式渲染（本次需求未编号）
+
+src/ReplyMarkdown.tsx 使用 remark-math、rehype-katex 和 KaTeX 渲染回复，src/replyMath.css 限制长公式滚动范围。依赖见 package.json 和 package-lock.json。node tests/reply-math.mjs、npm.cmd run check:deps、npm.cmd run build 均通过。Edge 验证截图公式和窄屏滚动。下一步在桌面端实测模型流式回复。
+
+## 2026-12-15 阶段五 R05、R06、R10、R11、R12
+
+src/research.ts、paper.ts、Providers.tsx、main.tsx、workspaceFiles.ts、src/aris/paper-write 和 result-to-claim 接入 Crossref 检索、候选方案、引用筛选和推论检查。desktop/experiment.mjs 与 desktop/workspace.mjs 提供内置 CPU 对照实验。用法见[文献调研与实验](usage.md#文献调研与实验)。
+
+npm.cmd run check:deps、npm.cmd run build 通过。逐项运行 node tests/<名称>.mjs，research、research-desktop、paper-delivery、context-resources、agent-tree、agent-workspace、agent-delivery、subagent、auto-context、flow、flow-loop、agent-memory、clear-memory、codex-import、desktop-storage、tool-limit、request-timeout、stream、usage-total、word-approval-restart 均通过。新增测试验证错误 DOI、标题、重复、断网、零结果、缺失基线、比较方向、过度推论与只读拦截。种子 42 首次注入缺失特征，第二次重建成功，逐样本复算 MSE 分别为 1.200499 和 0.012086，与无故障运行一致。
+
+node release/phase5/live.mjs 实际查询 Deep learning，八条 DOI 和题名回查通过。桌面端模型使用模拟响应。尚未验证真实模型写作质量或打包发行。下一步阶段六 R14，先验证进程隔离再开放无人值守实验。
+
+## 2026-12-15 阶段三和四 A08、A09、A10、A15、R01、R02、R07、R09、R04、R03、R08
+
+入口见 [使用说明](usage.md#依据已有材料写论文)。src/resources.ts、Providers.tsx、ProviderSkills.tsx 和 desktop/codex-import.mjs 支持按需加载、回查和卸载。src/paper.ts、src/aris/、desktop/aris/、desktop/research.mjs 实现 ARIS 写作、校验和复审。main.tsx、toolAccess.ts、documents.ts、desktopStorage.ts、workspaceFiles.ts、desktop/preload.cjs 和 desktop/workspace.mjs 连接工作区、版本核对及交付。上游固定到 676f77f，按 MIT 保留许可，适配五个工作流提示，复用原版 evidence_check.py。
+
+npm.cmd run check:deps 和 npm.cmd run build 通过。逐项执行 node tests/<名称>.mjs，context-resources、paper-delivery、agent-tree、agent-workspace、agent-delivery、subagent、auto-context、flow、flow-loop、agent-memory、clear-memory、codex-import、desktop-storage、tool-limit、request-timeout、stream、usage-total、word-approval-restart 通过。providers.mjs 在本地 Vite 预览服务上通过。旧测试已区分系统调度与历史消息，更新 Skill 目录及悬停操作断言。
+
+模拟模型配合真实 Python 校验和 Electron 桌面。两份同名文件中仅指定稿被读取，99 与表中 15 不符被退回，第二轮通过；材料变动阻止交付，三轮拒绝保留未通过状态。未使用真实供应商验证研究质量，未重打安装包。下一步阶段五 R05 文献检索与筛选。
+
+## 2026-12-15 阶段二 A06、A07、A11、A12、A13、A16、A17
+
+在 src/subagent.ts、Providers.tsx、flow.ts、execution.ts、ReplyActivity.tsx、main.tsx、style.css 实现独立计划、分支取消、父子身份、嵌套和总量限制。src/agentWorkspace.ts、toolAccess.ts、officeTools.ts、workspaceFiles.ts、documentComparisons.ts 与 desktop/agent-files.mjs、workspace.mjs、workspace-paths.mjs、preload.cjs 负责副本、版本校验、工具归属和交付。子任务仅在交付文档/ 及其子目录对 Word 和 Markdown 发起稿件审阅。其他副本由主任务用 write_document.source_copy 交付。详见[使用说明](usage.md)和[规划](agent-roadmap.md)。
+
+npm.cmd run check:deps 与 npm.cmd run build 通过。逐项运行 node tests/<名称>.mjs，agent-workspace、agent-tree、agent-delivery、subagent、auto-context、flow、flow-loop、tool-limit、stream、usage-total、request-timeout、browser-sharing、office-ui、word-approval-restart 均通过。此前 agent-delivery 复现中间稿被提前拦截及主任务未能交付副本，两处均已回归。使用模拟模型和本地桌面测试，未验证真实供应商长任务。工作目录隔离不提供进程沙箱，普通文本待审列表未跨重启持久化。
+
+下一步 A08 Skills 渐进加载，先验证初始目录摘要、正文按需加载与禁用过滤。
+
+## 2026-12-15 阶段一 A03、A01、A02、A04、A05、A14
+
+`src/subagent.ts` 实现动态队列、同步等待、单次领取和预算。落地于 `src/Providers.tsx` 的主子请求共享并发、时间及 Token 用量，按委派时刻选择上下文、角色和同供应商模型。`src/flow.ts` 更新调度提示，`src/main.tsx` 将预算信号传入 Word 审批。参见 [使用说明](usage.md) 与 [开发规划](agent-roadmap.md)。
+
+`node tests/subagent.mjs` 首次复现 A 挂起导致 D 等待，修复后混合调度、角色隔离、快照和预算用例通过。依次以 node 执行 tests 下的 auto-context.mjs、flow.mjs、flow-loop.mjs、tool-limit.mjs、request-timeout.mjs、stream.mjs、usage-total.mjs 均通过。`npm.cmd run check:deps` 和 `npm.cmd run build` 通过。`node tests/word-approval-restart.mjs` 初次失败于回复期间的保留按钮断言，按现有 readyForReview 规则改为检查落盘、回复中隐藏及重启后可审阅，复跑通过。
+
+模型请求使用模拟服务，尚未进行真实供应商长任务验证。下一步 A06 独立 Flow 与 A07 工作目录，先做审批归属和副本冲突测试再扩大工具范围。
+
+## 2026-12-15 A01–A18、R01–R15 开发规划
+
+见 [基础 Agent 与 ARIS 开发规划](agent-roadmap.md)。本轮仅更新 docs/agent-roadmap.md 和 docs/handoff.md。已用 python release/plan1215/test.py . 核对 18 项基础能力、15 项科研能力、六阶段、交接链接和 UTF-8。功能验收尚未执行。
+
+下一步从 A03 开始，在 tests/subagent.mjs 复现空闲并发名额未复用，再调整 src/subagent.ts 并回归。
 
 ## 2026-12-12 WTM-004、WTM-006 侧栏简化
 
@@ -526,3 +646,66 @@ FLOW-005：src/Providers.tsx 的 timeoutSeconds 默认 300。request-timeout、t
 ## 2026-12-14 PKG-001 v0.1.5 Windows x64
 
 package.json、package-lock.json 更新版本。tests/workspace-tasks.mjs、tests/office-ui.mjs 适配工作空间选择器。npm.cmd run check:deps、npm.cmd run package:win -- --config.directories.output=release/v0.1.5 通过。flow、workspace-ownership、stream、workspace-tasks 和打包版 office-ui 测试通过。下一步在干净 Windows 环境补验安装。安装包未签名。
+
+## 2026-12-15 第六阶段 · W01–W05、R16、R18、R13、A18、R15
+
+desktop/project.mjs、workspace.mjs、preload.cjs、src/workspaceFiles.ts、main.tsx：初始化、UUID、模式切换、路径历史迁移、复制检测。沿用原任务记忆，保持同配置同目录审批对象。src/StudyPanel.tsx、researchGraph.ts、researchPrompts.ts、prompts/research、Providers.tsx、paper.ts、desktop/experiment.mjs：两套可编辑提示词，结构化提案，预览栏 SVG 三视图，确认后同步调度，节点级检查点、回退、实验编号复用。沿用已适配的五项 ARIS 技能。取消科研命令，不做独立触发器和进程沙箱。
+
+本轮通过：node release/phase6/providers.mjs、node tests/agent-delivery.mjs、node tests/desktop-preview.mjs、node tests/document-tools.mjs、node tests/image-tools.mjs、node tests/office-ui.mjs、node tests/paper-delivery.mjs、node tests/pdf-to-word.mjs、node tests/phase6.mjs、node tests/preview-restart.mjs、node tests/research-desktop.mjs、node tests/subagent.mjs、node tests/word-approval-restart.mjs、node tests/workspace-output.mjs、node tests/workspace-restart.mjs、node tests/workspace-tasks.mjs、npm.cmd run build、npm.cmd run check:deps。供应商与 Crossref 使用模拟接口，桌面测试运行真实本地 CPU 示例和稿件校验。详细结果在 release/phase6/VERIFICATION.txt。使用见 usage.md，规划见 agent-roadmap.md。
+
+待验收：A18 写作节点内部断点、外部文件变动自动失效、R15 真实服务费用与长程回归。已完成节点跳过，写作中断需重进当前节点，外部材料变更请手动回退。未发布。
+
+## R18 科研树状图
+src/StudyPanel.tsx、src/researchGraph.css：分支折叠、独立编辑窗、高级参数默认隐藏。多父依赖及证据反馈仅做展示投影，原执行关系不变。npm.cmd run build、npm.cmd run check:deps、node tests/study-tree.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs 通过。下一步用长链真实课题复核窄屏可读性。
+
+## R18 紧凑科研树
+StudyPanel.tsx、researchGraph.css、researchGraph.ts：强色分类、单行短标题、就地查看与讨论、键盘移动，详细设置折叠。完整标题和执行依赖保留。npm.cmd run build、npm.cmd run check:deps、node tests/phase6.mjs、node tests/study-tree.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs 均通过。后续关注旧节点分类准确性。
+
+## R18 分类父节点
+StudyPanel.tsx、researchGraph.ts、researchGraph.css：科研逻辑按研究问题、研究方法、论文写作分组，仅详情列前置依赖，取消拼接式截断。执行计划仍按依赖，证据关系仍按链接。npm.cmd run build、npm.cmd run check:deps、node tests/phase6.mjs、node tests/study-tree.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs 通过。深色示例见 release/phase6/groups/night.png。下一步观察旧方案分类。
+
+## R16/R18 双模板
+src/researchGraph.ts 统一 EI 三类、期刊六类。Providers.tsx 按模式生成工具约束，main.tsx、StudyPanel.tsx、researchGraph.css 共用树与编辑器。旧图跨类型复用节点与依赖，清除执行状态后需重新确认；不改 ARIS 执行器。npm.cmd run build、npm.cmd run check:deps、node tests/phase6.mjs、node tests/study-tree.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs 通过。深色截图见 release/phase6/templates。下一步用真实课题核对模型分类。
+
+## R18 三视图预览栏
+src/main.tsx、StudyPanel.tsx、researchGraph.ts、researchGraph.css：保留双模板分类树，按依赖排序时间线，按关联目标展示全部证据；仅统计操作节点的输出，不代表任务通过。tests/study-tree.mjs 已覆盖一条证据关联两个主张。npm.cmd run build、npm.cmd run check:deps、node tests/phase6.mjs、node tests/study-tree.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs、node tests/desktop-preview.mjs 通过。release/phase6/panel/grid.png 为模拟数据两种主题截图。下一步区分执行返回和实际验收状态。
+
+## R03/R04 投稿正文与核验记录分离
+参考本机 EI writing-mode 学术措辞。src/prompts/research 下两套八份提示、src/aris 五项技能和 src/paper.ts 已分离正文与内部待办。正式引用、必要验证范围、合成数据标识和强制披露保留。路径、表格行列、缺证记录留在内部 trace。未覆盖本机已有自定义提示。npm.cmd run build、npm.cmd run check:deps、node tests/research.mjs、node tests/context-resources.mjs、node tests/paper-delivery.mjs、node tests/research-desktop.mjs 通过。下一步检查真实供应商的正文措辞与期刊格式。
+
+## 2026-12-16 Windows 窗口控制（未编号）
+
+desktop/main.mjs、desktop/preload.cjs、src/desktopStorage.ts、src/main.tsx、src/workbench.css 将 Windows 窗口按钮放入工具栏。npm.cmd run build、npm.cmd run check:deps、node tests/window-controls.mjs 通过，覆盖最大化、还原、最小化、关闭和 360px 宽度。下一步实机检查拖动和双击，尚未打包。
+2026-12-16（未编号）src/workbench.css 将右上角改为黄绿红圆点，悬停或聚焦显示图标。npm.cmd run build 和 node tests/window-controls.mjs 通过。下一步随版本打包。
+
+## 2026-12-16 科研分组与暂停恢复（未编号）
+
+src/research.ts、paper.ts、researchGraph.ts、StudyPanel.tsx、researchGraph.css、main.tsx 与 docs/usage.md 更新多引用核验、一次修正、权限判断、分组调度和断点续跑。npm.cmd run build、npm.cmd run check:deps、node tests/research.mjs、node tests/phase6.mjs、node tests/study-tree.mjs 通过。下一步用真实供应商复核，尚未打包。
+
+## 2026-12-16 数据准备子任务（未编号）
+
+src/prompts/data.md、subagent.ts、Providers.tsx、agentWorkspace.ts、researchGraph.ts、paper.ts、StudyPanel.tsx、flow.ts、docs/usage.md 增加 data 角色、图谱动作、设计稿暂存与数据说明副本。npm.cmd run build、npm.cmd run check:deps、node tests/subagent.mjs、node tests/agent-workspace.mjs、node tests/phase6.mjs、node tests/study-tree.mjs 通过。下次验证真实供应商检索和校准。此前生成的虚拟面板不是校准数据，勿作实证。
+
+## 2026-12-16 实验设计助手（未编号）
+
+src/prompts/experiment-designer.md、experimentDesign.ts、Providers.tsx、flow.ts、subagent.ts、researchGraph.ts、paper.ts、StudyPanel.tsx 和 docs/usage.md 新增一个角色和图谱动作，复用 reviewer，最多修订一次。npm.cmd run build、npm.cmd run check:deps、node tests/subagent.mjs、node tests/study-tree.mjs、node tests/phase6.mjs、node tests/research.mjs 通过。下一步用真实模型验证长方案与预审回复，未重新打包。
+
+## 2026-12-16 通用助手配图（未编号）
+
+src/Providers.tsx、src/flow.ts、tests/subagent.mjs、docs/usage.md 增加 default 图片 Skill 指引及子任务审批、路径回传测试。node tests/subagent.mjs、npm.cmd run build、node tests/image-tools.mjs 通过。下一步用实际图片服务检查标签与连线。未打包。
+
+## 2026-12-16 EI 会议配图（未编号）
+
+src/conferenceFigures.ts、paper.ts、Providers.tsx、prompts/research/ei 和 docs/usage.md 接入 4 图与 2 专业图要求，参考桌面论文目录中的 AGV 统一规范、产品造型规划与红外融合示例。npm.cmd run build、npm.cmd run check:deps、node tests/research.mjs、node tests/paper-delivery.mjs、node tests/subagent.mjs、node tests/phase6.mjs 通过。下一步实测模型选图与双栏排版，当前未做像素语义识别。
+
+## 2026-12-16 四阶段科研流程（未编号）
+
+src/researchGraph.ts、StudyPanel.tsx、researchGraph.css、main.tsx、Providers.tsx、paper.ts、subagent.ts、flow.ts 及 docs/usage.md 改为四阶段、记录和成果视图。用户明确无需兼容旧分类。覆盖全流程时添加阶段复核，确认科研流程最多 32 个子任务。npm.cmd run build、npm.cmd run check:deps、node tests/study-tree.mjs、node tests/phase6.mjs、node tests/subagent.mjs、node tests/research.mjs、node tests/research-desktop.mjs、node tests/paper-delivery.mjs 通过。Electron 模拟供应商覆盖暂停、退回、恢复、最终确认。下一步实测真实模型及排版文件，不自动投稿。未重新打包。
+
+## 2026-12-16 长对话输入和批量图片（未编号）
+
+src/main.tsx、desktopStorage.ts、contextManager.ts、ChatImages.tsx、workbench.css、tests/clipboard-images.mjs 和 docs/usage.md 缓存历史 Markdown 与用量，纯文字输入只写 IndexedDB 活动草稿，全量保存时原子合并。避免为不能缓解上下文压力的极短片段请求摘要。每条上限 20 张，单张 5 MiB。npm.cmd run build、npm.cmd run check:deps 及 node tests/ 下 clipboard-images、workbench、auto-context、reply-math、workspace-restart、context-resources、subagent、progress-reports 八个 .mjs 测试均通过。Edge 模拟 80 轮公式表格输入同步耗时中位数由 52 ms 降为 2 ms，300 轮 4 ms。桌面测试验证重启和 20 张图片随请求发送，下一步用真实模型核对供应商限制，未打包。
+
+## 2026-12-16 流式对话与关闭定时汇报（未编号）
+
+src/Providers.tsx、replyStream.ts 支持对话、工具和子任务流式接收，合并分片参数后执行，兼容完整 JSON。main.tsx、execution.ts、ReplyActivity.tsx、WorkbenchControls.tsx、workbench.css 移除 30 秒汇报与历史显示。StudyPanel.tsx 默认定位首个可执行节点。更新 docs/usage.md。npm.cmd run build、npm.cmd run check:deps 通过，使用 node 运行 tests 下 progress-reports、auto-context、subagent、workbench、clipboard-images、paper-delivery、research-desktop、study-tree、usage-total、stream 十个 .mjs 均通过。模拟时钟和分片响应覆盖审批、首段显示、65 秒无汇报、停止保留部分回复。下一步实测真实供应商流式支持，未打包。

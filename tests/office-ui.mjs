@@ -86,6 +86,7 @@ try {
   await button('关闭设置').click()
   await app.evaluate(({dialog}, directory) => {dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]})}, workspace)
   await button('选择工作空间').click()
+  await page.getByRole('button',{name:'保存工作空间'}).click()
   await expect(page.locator('select.projectSwitcher option:checked')).toHaveText(workspace)
   await button('新建任务').click()
 

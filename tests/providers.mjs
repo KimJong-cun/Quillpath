@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'
 import { chromium, expect } from 'playwright/test'
 const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'msedge'})
 try {
@@ -25,6 +25,9 @@ try {
     await choices.selectOption(model)
     await expect(contextWindow).toHaveAttribute('placeholder','500000')
   }
+  const childModel=page.getByLabel('子 Agent 默认模型',{exact:true})
+  await expect(childModel).toHaveValue('')
+  await childModel.fill('model-4')
   await choices.selectOption('model-6')
   await page.getByRole('button',{name:'保存并启用'}).click()
   await page.evaluate(()=>{
@@ -36,6 +39,7 @@ try {
   })
   await page.reload()
   assert.equal(await page.getByLabel('聊天模型').inputValue(),'model-6')
+  await expect(page.getByLabel('聊天模型')).toHaveCSS('appearance','base-select')
   assert.equal(await page.locator('.modelControls label').count(),0)
   assert.equal(await page.getByLabel('思考等级').locator('option:checked').innerText(),'思考等级')
   const ring=page.getByRole('button',{name:'上下文用量',exact:true})
@@ -63,8 +67,10 @@ try {
     assert.equal(route.request().headers().authorization,'Bearer test-only')
     assert.equal(route.request().postDataJSON().model,'second')
     assert.equal(route.request().postDataJSON().reasoning_effort,'high')
-    const {messages}=route.request().postDataJSON()
-    assert.deepEqual(messages[0],{role:'system',content:'使用中文回答'})
+    const messages=route.request().postDataJSON().messages.filter(m=>m.role!=='system'||m.content.startsWith('使用中文回答'))
+    assert.equal(messages[0].role,'system')
+    assert.ok(messages[0].content.startsWith('使用中文回答\n\n'))
+    assert.ok(messages[0].content.includes('$$x_i$$') && messages[0].content.includes('$$\nx^2\n$$'))
     assert.deepEqual(messages[1],{role:'user',content:'测试请求'})
     if(replies++===0)assert.equal(messages.length,2)
     else{
@@ -73,11 +79,13 @@ try {
       assert.ok(messages[2].content.includes('测试服务回复成功'))
       assert.deepEqual(messages[3],{role:'user',content:'继续测试'})
     }
-    await route.fulfill({json:{choices:[{message:{reasoning_content:'检查测试请求',content:'** 《论文标题》 **\n中文译名\n\n- 测试服务回复成功\n\nhttps://example.org/'}}]}})
+    await route.fulfill({json:{choices:[{message:{reasoning_content:'检查测试请求',content:'** 《论文标题》 **\n中文译名\n\n变量 $$x_i$$\n\n$$\nx^2\n$$\n\n- 测试服务回复成功\n\nhttps://example.org/'}}]}})
   })
   await page.getByLabel('消息',{exact:true}).fill('测试请求')
   await page.getByRole('button',{name:'发送',exact:true}).click()
   await page.getByText('测试服务回复成功',{exact:true}).waitFor()
+  await expect(page.locator('.reply .katex')).toHaveCount(2)
+  await expect(page.locator('.reply .katex-display')).toHaveCount(1)
   await page.locator('.replyActivity > summary').last().click()
   await expect(page.getByText('检查测试请求',{exact:true})).toBeVisible()
   await page.locator('.reply strong').filter({hasText:'《论文标题》'}).waitFor()
@@ -93,6 +101,7 @@ try {
   assert.equal(page.context().pages().length,1)
   assert.equal(page.url(),'http://127.0.0.1:5173/')
   await page.getByRole('button',{name:'设置',exact:true}).click()
+  await expect(childModel).toHaveValue('model-4')
   assert.equal(await page.getByLabel('配置备注').inputValue(),'研究任务')
   await expect(contextWindow).toHaveValue('80000')
   await page.getByRole('button',{name:'保存并启用'}).click()
@@ -102,6 +111,54 @@ try {
   const editor=page.getByRole('textbox',{name:'消息',exact:true})
   const send=page.getByRole('button',{name:'发送',exact:true})
   const compact=page.getByRole('button',{name:'压缩上下文',exact:true})
+  const endpoint='https://provider.example/v1/chat/completions'
+  let release,started
+  const pendingResponse=new Promise(resolve=>{release=resolve})
+  const requestStarted=new Promise(resolve=>{started=resolve})
+  const rounds=[]
+  await page.route(endpoint,async route=>{
+    const body=route.request().postDataJSON()
+    rounds.push(body)
+    const respond=message=>route.fulfill({json:{choices:[{message:{role:'assistant',...message}}]}})
+    if(rounds.length===1){
+      started()
+      await pendingResponse
+      return respond({content:'最初结果'})
+    }
+    if(rounds.length===2)return respond({tool_calls:[{id:'delegate',type:'function',function:{
+      name:'spawn_agent',arguments:JSON.stringify({task:'独立检查',execution:'sync'})}}]})
+    return respond({content:rounds.length===3?'核查结果':'合并完成'})
+  })
+  await editor.fill('主任务')
+  await send.click()
+  await requestStarted
+  await editor.fill('临时补充')
+  await editor.press('Enter')
+  await page.getByRole('button',{name:'编辑补充'}).click()
+  await expect(editor).toHaveValue('临时补充')
+  await editor.press('Enter')
+  await page.getByRole('button',{name:'撤回补充'}).click()
+  await expect(page.locator('.followUp')).toHaveCount(0)
+  await editor.fill('改用中文')
+  await editor.press('Enter')
+  await expect(editor).toHaveValue('')
+  await editor.fill('另外请独立检查')
+  await page.getByRole('button',{name:'发送补充'}).click()
+  await expect(page.getByRole('button',{name:'停止生成'})).toBeVisible()
+  const sendMore=await page.getByRole('button',{name:'发送补充'}).boundingBox()
+  const stop=await page.getByRole('button',{name:'停止生成'}).boundingBox()
+  assert.equal(sendMore.y,stop.y)
+  await expect(page.getByLabel('执行监控')).toBeVisible()
+  release()
+  await expect(page.getByText('合并完成',{exact:true})).toBeVisible()
+  assert.deepEqual(rounds.map(r=>r.model),['second','second','model-4','second'])
+  assert.deepEqual(rounds[1].messages.slice(-2).map(m=>m.content),['改用中文','另外请独立检查'])
+  assert.match(rounds[3].messages.at(-1).content,/核查结果/)
+  await editor.fill('继续主任务')
+  await send.click()
+  await expect(page.getByText('合并完成',{exact:true})).toHaveCount(2)
+  assert.deepEqual(rounds[4].messages.slice(-5).map(m=>m.content),['主任务','改用中文','另外请独立检查','合并完成','继续主任务'])
+  await page.unroute(endpoint)
   let compactions=0
   await page.route('https://provider.example/v1/chat/completions',async route=>{
     const body=route.request().postDataJSON()

@@ -2,11 +2,28 @@ const {contextBridge, ipcRenderer, webUtils} = require('electron')
 let pdfConversionId = 0
 
 contextBridge.exposeInMainWorld('eiagentDesktop', {
+  windowControls: process.platform==='win32'?{
+    run: action=>ipcRenderer.invoke('window:control',action),
+    subscribe: callback=>{
+      const listener=(_,value)=>callback(value)
+      ipcRenderer.on('window:maximized',listener)
+      return ()=>ipcRenderer.removeListener('window:maximized',listener)
+    },
+  }:undefined,
+  updates: {
+    run: action => ipcRenderer.invoke('update:action',action),
+    subscribe: callback => {
+      const listener=(_,state)=>callback(state)
+      ipcRenderer.on('update:state',listener)
+      return ()=>ipcRenderer.removeListener('update:state',listener)
+    },
+  },
   protectProviderKey: key => ipcRenderer.invoke('provider-key:protect', key),
   readProviderKey: encrypted => ipcRenderer.invoke('provider-key:read', encrypted),
   codex: {
     provider: () => ipcRenderer.invoke('codex:provider'),
     skills: () => ipcRenderer.invoke('codex:skills'),
+    resource: (skill,path) => ipcRenderer.invoke('codex:resource',skill,path),
     skill: id => ipcRenderer.invoke('codex:skill', id),
   },
   previewWordPdf: bytes => ipcRenderer.invoke('word:preview-pdf', bytes),
@@ -56,12 +73,15 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     saveDocument: (id, name, data, expectedRevision) => ipcRenderer.invoke('workspace:save-document', id, name, data, expectedRevision),
     office: (id,task,action,input) => ipcRenderer.invoke('workspace:office',id,task,action,input),
     readPresentationDraft: (id,task,proposal) => ipcRenderer.invoke('workspace:office',id,task,'read-presentation',{proposal}),
-    code: (id,name,args) => ipcRenderer.invoke('workspace:code',id,name,args),
+    code: (id,name,args,agent) => ipcRenderer.invoke('workspace:code',id,name,args,agent),
+    agent: (id,action,input) => ipcRenderer.invoke('workspace:agent',id,action,input),
     onChanged: callback => {
       const listener = (_, id, paths) => callback(id, paths)
       ipcRenderer.on('workspace:changed', listener)
       return () => ipcRenderer.removeListener('workspace:changed', listener)
     },
+    configure: (id,input) => ipcRenderer.invoke('workspace:configure',id,input),
+    graph: (id,graph) => ipcRenderer.invoke('workspace:graph',id,graph),
     choose: () => ipcRenderer.invoke('workspace:choose'),
     restore: identity => ipcRenderer.invoke('workspace:restore', identity),
     importItems: (id, kind, files) => ipcRenderer.invoke('workspace:import', id, kind, files?.map(file => webUtils.getPathForFile(file))),

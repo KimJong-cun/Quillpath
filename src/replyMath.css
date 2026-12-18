@@ -1,0 +1,11 @@
+.markdown .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: .25em 0;
+}
+
+.markdown .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+}

@@ -1,5 +1,10 @@
 ﻿import assert from 'node:assert/strict'
 import {Flow} from '../src/flow.ts'
+import {guidance} from '../src/flow.ts'
+assert.match(guidance,/子 Agent 调度/)
+assert.match(guidance,/spawn_agent/)
+assert.match(guidance,/wait_agent/)
+assert.match(guidance,/主 Agent 对最终结果负责/)
 const controller=new AbortController()
 const flow=new Flow()
 assert.equal(flow.open,false)

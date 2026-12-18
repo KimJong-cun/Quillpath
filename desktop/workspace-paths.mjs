@@ -42,7 +42,7 @@ export async function ensureWorkspaceDirectory(root, parts) {
 
 export async function publishDelivery(root, name, stage, check = () => {}, verify) {
   const parts = typeof name === 'string' ? name.split('/') : []
-  if (!parts.length || parts.length > 2 || !parts.every(validWorkspaceName)) throw Error('请提供有效的交付路径')
+  if (!parts.length || (!verify && parts.length > 2) || !parts.every(validWorkspaceName)) throw Error('请提供有效的交付路径')
   const folders = ['交付文档', ...parts.slice(0,-1)]
   const directory = await ensureWorkspaceDirectory(root, folders)
   const folder = await lstat(directory)

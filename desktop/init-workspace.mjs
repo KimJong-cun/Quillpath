@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
 
 const categories = new Map([
-  ['交付文档', '存放已确认交付的 Word、Markdown、PDF 和交付清单。待审稿可继续在 EIagent 的任务中迭代。'],
+  ['交付文档', '存放已确认交付的 Word、Markdown、PDF 和交付清单。待审稿可继续在 Quillpath 的任务中迭代。'],
   ['参考资料', '存放参考论文、项目资料和数据说明，供写作或分析时查阅。'],
 ])
 
@@ -43,7 +43,7 @@ export async function initializeWorkspace(root) {
   return created
 }
 
-// Keep EIagent files separate from other tools that also use .agent.
+// Keep Quillpath files separate from other tools that also use .agent.
 export async function saveAgentMemory(root, entry) {
   let directory = root
   for (const name of ['.agent', 'eiagent']) {

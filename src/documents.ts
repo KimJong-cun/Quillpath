@@ -9,7 +9,7 @@ const fileLimit = 5 * 1024 * 1024
 const contentLimit = 64 * 1024
 const invalidText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u
 
-export type DocumentProposal = {before: File, after: File, id?: string, replyIndex?: number, destination?: DocumentSource}
+export type DocumentProposal = {paperInputs?:DocumentSource[],verifiedDraft?:string,before: File, after: File, id?: string, replyIndex?: number, destination?: DocumentSource}
 export type DocumentSource = {workspace: string, path: string, revision?: string, delivery?: true}
 export type DocumentWork = {file?: File, source?: DocumentSource, proposal?: DocumentProposal}
 export type DocumentDraft = DocumentWork & {previous?: File, other?: DocumentWork[]}

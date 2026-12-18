@@ -102,6 +102,22 @@ export async function discoverSkills(roots, limit = skillLimit) {
   return found.sort((left,right)=>left.name.localeCompare(right.name))
 }
 
+export async function skillResource(roots,skill,resource){
+  const item=(await discoverSkills(roots)).find(s=>s.name===skill.name)
+  if(!item|| (await localText(item.file,skillLimit)).trim()!==skill.text.trim())throw Error('本地 Skill 缺失或已更改，请重新导入')
+  const parts=typeof resource==='string'?resource.split('/'):[]
+  if(!['references','resources','assets','templates','scripts'].includes(parts[0])||
+     !parts.every(p=>p&&!p.startsWith('.')&&!/[\\:\x00-\x1f]|[. ]$/.test(p))||
+     !/\.(md|txt|json|ya?ml|csv|tex|py|js|mjs|ts)$/i.test(resource))throw Error('无效 Skill 资源路径')
+  let current=resolve(item.file,'..')
+  for(const part of parts){
+    current=join(current,part)
+    const info=await lstat(current).catch(()=>null)
+    if(!info||info.isSymbolicLink())throw Error('缺少或禁止读取关联资源：'+resource)
+  }
+  return localText(current,skillLimit)
+}
+
 export function registerCodexImport(ipc, checkSender, sealKey) {
   const userHome = homedir()
   const codexHome = resolve(process.env.CODEX_HOME || join(userHome, '.codex'))
@@ -115,6 +131,10 @@ export function registerCodexImport(ipc, checkSender, sealKey) {
     checkSender(event)
     skills = await discoverSkills(await codexSkillRoots(userHome,codexHome))
     return skills.map(({name},id)=>({name,id}))
+  })
+  ipc.handle('codex:resource',async(event,skill,resource)=>{
+    checkSender(event)
+    return skillResource(await codexSkillRoots(userHome,codexHome),skill,resource)
   })
   ipc.handle('codex:skill', async (event, id) => {
     checkSender(event)

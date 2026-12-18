@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 
 const run = promisify(execFile)
-const requirements = fileURLToPath(new URL('./pdf-to-word-requirements.txt', import.meta.url))
-export const ocrScript = fileURLToPath(new URL('./pdf-to-word.py', import.meta.url))
+const requirements = fileURLToPath(new URL('./pdf-to-word-requirements.txt', import.meta.url)).replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
+export const ocrScript = fileURLToPath(new URL('./pdf-to-word.py', import.meta.url)).replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
 const installTimeout = 20 * 60 * 1000
 
 export function installOcrExtension(runtime) {

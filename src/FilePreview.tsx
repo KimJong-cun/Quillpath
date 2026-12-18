@@ -139,6 +139,36 @@ function DocxPreview({file, zoom, onFit}: {file: File, zoom: number, onFit: (fit
   </>
 }
 
+function ImageArea({zoom,change,children}:{zoom:Zoom,change:(zoom:Zoom)=>void,children:React.ReactNode}){
+  const area=useRef<HTMLDivElement>(null)
+  const drag=useRef<{x:number,y:number}|null>(null)
+  useEffect(()=>{
+    const element=area.current!
+    function wheel(event:WheelEvent){
+      if(!event.deltaY)return
+      event.preventDefault()
+      const next=(zoom==='auto'?100:zoom)+(event.deltaY<0?10:-10)
+      change(Math.max(50,Math.min(200,next)))
+    }
+    element.addEventListener('wheel',wheel,{passive:false})
+    return ()=>element.removeEventListener('wheel',wheel)
+  },[zoom,change])
+  return <div ref={area} className="filePreview filePreviewImage" title="滚轮缩放 · 拖动平移 · 双击切换原尺寸和自动适应"
+    onDoubleClick={()=>change(zoom==='auto'?100:'auto')}
+    onDragStart={event=>event.preventDefault()}
+    onPointerDown={event=>{
+      if(event.button!==0)return
+      const element=event.currentTarget
+      element.setPointerCapture(event.pointerId)
+      drag.current={x:event.clientX+element.scrollLeft,y:event.clientY+element.scrollTop}
+    }}
+    onLostPointerCapture={()=>{drag.current=null}}
+    onPointerMove={event=>{
+      if(!drag.current)return
+      event.currentTarget.scrollTo(drag.current.x-event.clientX,drag.current.y-event.clientY)
+    }}>{children}</div>
+}
+
 export function FilePreview({source, onOpen, initialZoom, onZoom, showReadError}: {
   source: WorkspaceFile, onOpen: (url: string) => void,
   initialZoom?: Zoom, onZoom: (zoom: Zoom) => void, showReadError?: boolean,
@@ -181,7 +211,7 @@ export function FilePreview({source, onOpen, initialZoom, onZoom, showReadError}
   let view
   switch (content.kind) {
     case 'docx': view = <DocxPreview file={file} zoom={percent} onFit={setFit}/>; break
-    case 'image': view = <img className="imagePreview" src={url} alt={file.name}/>; break
+    case 'image': view = <img className="imagePreview" style={zoom==='auto'?{maxHeight:'100%'}:{maxWidth:'none',zoom:percent/100}} src={url} alt={file.name}/>; break
     case 'audio': view = <audio controls src={url}/>; break
     case 'video': view = <video controls className="imagePreview" src={url}/>; break
     case 'binary': view = <div className="filePreviewStatus"><p>二进制预览 · 前 {Math.min(file.size, 256)} 字节</p><pre>{content.hex}</pre></div>; break
@@ -207,6 +237,7 @@ export function FilePreview({source, onOpen, initialZoom, onZoom, showReadError}
       <a aria-label="下载文件" download={file.name} href={url}><Download/></a>
     </div>
     {content.kind === 'docx' ? <div className="filePreview filePreviewDocx">{view}</div>
+      : content.kind === 'image' ? <ImageArea zoom={zoom} change={next=>{setZoom(next);onZoom(next)}}>{view}</ImageArea>
       : <div className="filePreview"><div style={{zoom: `${percent}%`}}>{view}</div></div>}
   </>
 }
