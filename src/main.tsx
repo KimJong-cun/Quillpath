@@ -98,18 +98,19 @@ function MemoryControl({count,busy,clear,notice}:{
   count:number,busy:boolean,clear:()=>void,notice:string
 }){
   const [confirming,setConfirming]=useState(false)
+  const temporary=Boolean(window.eiagentDesktop?.workspace.clearTemporary)
   return <div className="preferenceRow">
     <div>
-      <strong>全局记忆缓存</strong>
-      <p className="settingsHint">本机共 {count} 条会话摘要。保留聊天原文、附件、项目记忆和 .agent 文件。</p>
-      {confirming&&<p role="alert">清理所有项目的本机摘要？下次对话会重新使用历史原文，可能增加 Token 用量。</p>}
+      <strong>{temporary?'会话摘要与临时文件':'全局记忆缓存'}</strong>
+      <p className="settingsHint">本机共 {count} 条会话摘要。{temporary?'清理会删除所有临时任务目录，保留聊天记录、聊天附件、原文件和正式工作空间。':'保留聊天原文、附件、项目记忆和 .agent 文件。'}</p>
+      {confirming&&<p role="alert">{temporary?'确认清理所有摘要和临时任务目录？输入副本、中间文件和未下载的交付文件都将永久删除。请先另存需要的文件。':'清理所有项目的本机摘要？下次对话会重新使用历史原文，可能增加 Token 用量。'}</p>}
       {notice&&<p role="status">{notice}</p>}
     </div>
     {confirming?<div>
       <button type="button" onClick={()=>setConfirming(false)}>取消</button>
-      <button type="button" disabled={busy||!count} style={{color:'var(--error-text)'}}
+      <button type="button" disabled={busy||(!count&&!temporary)} style={{color:'var(--error-text)'}}
         onClick={()=>{setConfirming(false);clear()}}>确认清理</button>
-    </div>:<button type="button" disabled={busy||!count} onClick={()=>setConfirming(true)}>清理缓存</button>}
+    </div>:<button type="button" disabled={busy||(!count&&!temporary)} onClick={()=>setConfirming(true)}>清理缓存</button>}
   </div>
 }
 
@@ -169,7 +170,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const revisionCounter=useRef(0)
   const labelsByProject=new Map<string,string>([['temporary','临时对话']])
   for(const item of tasks){
-    if(item.projectId!=='temporary')labelsByProject.set(item.projectId,item.projectLabel??'历史项目 · '+item.projectId.slice(0,8))
+    if(item.projectId!=='temporary'&&!item.projectHidden)labelsByProject.set(item.projectId,item.projectLabel??'历史项目 · '+item.projectId.slice(0,8))
   }
   const documents=useRef(new Map(tasks.map(item=>[item.id,item.document])))
   const documentInput=useRef<HTMLInputElement>(null)
@@ -291,7 +292,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       pendingClear.current=null
       void saved.then(()=>{
         setClearingCache(false)
-        setCacheNotice('已清理本机会话摘要。')
+        setCacheNotice(window.eiagentDesktop?.workspace.clearTemporary?'已清理本机会话摘要和临时任务目录。':'已清理本机会话摘要。')
       },()=>{
         // Restore only the affected summaries, not unrelated edits made during the save.
         const prior=new Map(previous.map(item=>[item.id,item]))
@@ -433,7 +434,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     })
   },[workspace,refreshWorkspace])
   const workspaceSelected=useRef(false)
-  const [workspaceReady,setWorkspaceReady]=useState(!window.eiagentDesktop)
+  const [restorationDone,setWorkspaceReady]=useState(!window.eiagentDesktop)
+  const [temporaryVersion,setTemporaryVersion]=useState(0)
+  const [temporaryOwner,setTemporaryOwner]=useState<string>()
+  const temporary=project==='temporary'&&Boolean(window.eiagentDesktop?.workspace.temporary)
+  const workspaceReady=restorationDone&&!clearingCache&&(!temporary||temporaryOwner===task.id)
   const imageBridge=window.eiagentDesktop?.images
   const imageConfig=useRef<ImageConfig>(undefined)
   const [imageError,setImageError]=useState('')
@@ -602,7 +607,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     setTasks(current=>{
       const next=current.map(t=>{
         if(assignId&&t.id===assignId&&t.projectId==='temporary')return {...t,projectId:key,projectLabel:label}
-        if(belongs(t)&&label)return {...t,projectId:key,projectLabel:label}
+        if(belongs(t)&&label)return {...t,projectId:key,projectLabel:label,projectHidden:undefined}
         if(t.projectId===project)return {...t,projectCurrent:t.id===task.id}
         return t
       })
@@ -641,6 +646,29 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     }).finally(()=>{if(mounted)setWorkspaceReady(true)})
     return ()=>{mounted=false}
   },[])
+  React.useLayoutEffect(()=>{
+    const bridge=window.eiagentDesktop?.workspace
+    if(!temporary||!restorationDone||!bridge?.temporary){setTemporaryOwner(undefined);return}
+    let cancelled=false
+    setTemporaryOwner(undefined)
+    setWorkspace(undefined)
+    applyRights(policy('全部同意'))
+    setTabs([]);setActive(-1);setWorkspaceReveal(undefined);setWorkspaceImportNotice('')
+    setSelectedProposal(undefined);setReviewedEntry(undefined);setSelectedComparison(undefined)
+    setImportOpen(false);setWorkspaceError('')
+    void bridge.temporary(task.id).then(saved=>{
+      if(cancelled)return
+      const directory=desktopDirectory(bridge,saved)
+      applyRights(policy('全部同意',directory))
+      setWorkspace({directory,revision:++revisionCounter.current})
+      setTemporaryOwner(task.id)
+    }).catch(()=>{
+      if(cancelled)return
+      setWorkspaceError('无法打开临时目录，当前仅可对话。请检查目录权限。')
+      setTemporaryOwner(task.id)
+    })
+    return ()=>{cancelled=true}
+  },[temporary,restorationDone,task.id,temporaryVersion,applyRights])
   useEffect(()=>{setNoteDraft(undefined)},[task.id])
   async function switchProject(key:string,assignId?:string){
     if(key===project||choosingWorkspace||importingWorkspace)return
@@ -1065,7 +1093,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     void generate(task.messages,recovery.checkpoint.position,{},recovery)
   },[task.id,workspaceReady,workspace])
   async function generate(messages:Message[], position:number, patch:Partial<Task>={}, recovery?:RestoredWordApproval,executeStudy:boolean|string=false) {
-    if ((!provider&&!recovery)||requests.current.has(task.id)) return
+    if (!workspaceReady||(!provider&&!recovery)||requests.current.has(task.id)) return
     const id=task.id
     const contextSummary=task.contextSummary
     const activeSummary=contextSummary&&position>contextSummary.through?contextSummary:undefined
@@ -1490,7 +1518,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         research:study?{mode,execute:!!executeStudy,graph:structuredClone(executeStudy?{...graph,mode,group:typeof executeStudy==='string'?executeStudy:undefined,status:'confirmed' as const}:graph),save:persistGraph}:undefined,
         memory:{task:id,global:runProvider.prompt,project:notes[project]?.text,
           session:conversationMessages(messages.slice(0,activeSummary?.through??0)).map(item=>item.content),
-          verified:tasks.filter(t=>t.projectId===project).flatMap(t=>t.messages.flatMap(item=>
+          verified:tasks.filter(t=>temporary?t.id===id:t.projectId===project).flatMap(t=>t.messages.flatMap(item=>
             item.paperRecord?[item.paperRecord]:[]))},
         summary:[notes[project]?.text&&'用户确认的项目背景：'+notes[project].text,activeSummary?.text].filter(Boolean).join('\n')||undefined,flow,refresh,completionIssue:documentCompletionIssue,
         onAgent:(agent,control)=>{
@@ -1609,6 +1637,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     }
     show(1,true)
   }
+  const removeDialog=useRef<HTMLDialogElement>(null)
+  const [removeKey,setRemoveKey]=useState('')
+  const removalBusy=tasks.some(t=>t.projectId===removeKey&&(requests.current.has(t.id)||wordApprovals?.has(t.id)))
   const projects=[...labelsByProject].filter(([key])=>key!=='temporary')
 
   function closeSearch(){
@@ -1626,16 +1657,24 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         <ChevronDown size={15}/>
         <select className="projectSwitcher" aria-label="切换工作空间" title={`切换工作空间：${workspace?.directory.name??labelsByProject.get(project)}`}
           disabled={choosingWorkspace||importingWorkspace||!workspaceReady} value={project}
-          onChange={event=>event.target.value==="open-folder"?void chooseWorkspace():void switchProject(event.target.value)}>
+          onChange={event=>{
+            const key=event.target.value
+            if(key==='remove-project'){
+              setRemoveKey(project==='temporary'?projects[0][0]:project)
+              removeDialog.current?.showModal()
+            }else if(key==='open-folder')void chooseWorkspace()
+            else void switchProject(key)
+          }}>
           {[...labelsByProject].map(([key,label])=><option key={key} value={key}>{label}</option>)}
-          <option value="open-folder">{workspace?'打开其他文件夹…':'打开工作空间…'}</option>
+          {projects.length>0&&<option value="remove-project">从列表移除工作空间…</option>}
+          <option value="open-folder">{workspace&&!temporary?'打开其他文件夹…':'打开工作空间…'}</option>
         </select>
       </div>
       <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={()=>show(0,false)}><PanelLeftClose size={17}/></button>
     </div>
-    {!workspace&&<button className="local" aria-label="选择工作空间" disabled={!workspaceReady||choosingWorkspace||importingWorkspace}
+    {(!workspace||temporary)&&<button className="local" aria-label="选择工作空间" disabled={!workspaceReady||choosingWorkspace||importingWorkspace}
       onClick={()=>void chooseWorkspace()}><FolderOpen/>打开工作空间</button>}
-    {workspace?.directory.desktopId&&<button className="local" disabled={pending||choosingWorkspace} onClick={()=>setSetup({id:workspace.directory.desktopId!,initial:workspace.directory.config??{name:workspace.directory.name,mode:'general'}})}>
+    {!temporary&&workspace?.directory.desktopId&&<button className="local" disabled={pending||choosingWorkspace} onClick={()=>setSetup({id:workspace.directory.desktopId!,initial:workspace.directory.config??{name:workspace.directory.name,mode:'general'}})}>
       {projectModes[mode??'general']} · 设置</button>}
     <div className="taskTools">
       <button className="new" onClick={createTask}><Plus/>新建任务</button>
@@ -1682,7 +1721,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       onDrop={event=>{event.preventDefault();const files=Array.from(event.dataTransfer.files);if(workspace?.directory.importItems&&files.length)void importWorkspaceItems(files)}}>
     {workspace&&<div className="projectFilesHeading">
       <button className="railToggle folder" data-entry="" aria-expanded={folder} onClick={()=>setFolder(!folder)}>
-        {folder?<ChevronDown/>:<ChevronRight/>}<span>项目文件</span>
+        {folder?<ChevronDown/>:<ChevronRight/>}<span>{temporary?'临时文件':'项目文件'}</span>
       </button>
       {workspace.directory.importItems&&<button className="railIcon" aria-label="导入文件" title="导入文件" aria-expanded={importOpen}
         onClick={()=>setImportOpen(!importOpen)}><Plus/></button>}
@@ -2034,9 +2073,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     const docs=list.filter(file=>!file.type.startsWith('image/'))
     let error=issue
     if(docs.length){
-      if(workspace?.directory.importItems)void importWorkspaceItems(docs,true)
-      else if(docs.every(file=>/\.pdf$/i.test(file.name))&&!pending)addPdfs(docs)
-      else if(docs.length===1&&/\.(docx|md)$/i.test(docs[0].name)&&!pending)void importDocument(docs[0],task.id)
+      const attachment=temporary||!workspace?.directory.importItems
+      if(attachment&&docs.every(file=>/\.pdf$/i.test(file.name))&&!pending)addPdfs(docs)
+      else if(attachment&&docs.length===1&&/\.(docx|md)$/i.test(docs[0].name)&&!pending)void importDocument(docs[0],task.id)
+      else if(workspace?.directory.importItems)void importWorkspaceItems(docs,true)
       else error='请打开可导入文件的工作空间，再拖入这些文件。'
     }
     setPasteError(error?{task:task.id,text:error}:undefined)
@@ -2062,7 +2102,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         {project==='temporary'&&projects.length>0&&<optgroup label="移动到工作空间" disabled={pending||choosingWorkspace||needsReview(task)}>
           {projects.map(([key,label])=><option key={key} value={'move:'+key}>{label}</option>)}
         </optgroup>}
-        {workspace&&<option value="memory">项目记忆</option>}
+        {workspace&&!temporary&&<option value="memory">项目记忆</option>}
         <option value="branch" disabled={pending||!task.messages.length}>复制对话为分支</option>
         <option value="pin">{task.pinned?'取消置顶':'置顶'}</option>
         <option value="complete" disabled={pending||needsReview(task)||!task.messages.length}>{task.completed?'重新打开':'标记完成'}</option>
@@ -2358,13 +2398,41 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     {settings&&<Providers
       activityControl={<>{activity.control}<Updates busy={()=>requests.current.size>0||clearingCache}/></>}
       memoryControl={<MemoryControl count={tasks.filter(item=>item.contextSummary).length}
-        busy={clearingCache||restoreFailed||!storage||requests.current.size>0}
+        busy={!workspaceReady||importingWorkspace||choosingWorkspace||savingOfficeEdit||savingTextEdit||restoreFailed||!storage||requests.current.size>0}
         notice={requests.current.size?'请等正在进行的任务结束后再清理。':cacheNotice}
-        clear={()=>{
-          if(!storage||restoreFailed||requests.current.size||clearingCache)return
-          pendingClear.current=tasks
+        clear={async()=>{
+          if(!storage||restoreFailed||requests.current.size||savingDocuments.current.size||!workspaceReady)return
           setClearingCache(true)
           setCacheNotice('正在清理…')
+          const bridge=window.eiagentDesktop?.workspace
+          if(bridge?.clearTemporary){
+            try{
+              const removed=new Set(await bridge.clearTemporary())
+              // Keep the chat archive, but never open a deleted disk file as the next working draft.
+              for(const [id,draft] of documents.current){
+                if(!draft)continue
+                const [first,...other]=[draft,...draft.other??[]].filter(work=>{
+                  const location=work.source??work.proposal?.destination
+                  return !location||!removed.has(location.workspace)
+                })
+                if(!first||first!==draft||other.length!==(draft.other?.length??0)){
+                  documents.current.set(id,first?{...first,other}:undefined)
+                }
+              }
+              setTasks(items=>items.map(item=>item.document===documents.current.get(item.id)?item:
+                {...item,document:documents.current.get(item.id)}))
+              const ids=new Set(tasks.filter(t=>t.projectId==='temporary').map(t=>t.id))
+              setCopies(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.has(id))))
+              setOfficeEdits(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.has(id))))
+              for(const id of ids)textEdits.current.delete(id)
+              scenes.current.delete('temporary')
+            }catch{
+              setClearingCache(false)
+              setCacheNotice('临时文件未完全清理，请关闭占用文件的程序后重试。')
+              return
+            }finally{setTemporaryVersion(v=>v+1)}
+          }
+          pendingClear.current=tasks
           setContextNotices({})
           setTasks(clearSummaryCache)
         }}/>}
@@ -2375,6 +2443,22 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       setConfig(next)
       setProviderSaveError('')
     }} close={()=>setSettings(false)}/>}
+    <dialog ref={removeDialog} className="taskDialog removeWorkspace" aria-label="从列表移除工作空间">
+      <form method="dialog" onSubmit={event=>{
+        if(removalBusy||!projects.some(([key])=>key===removeKey)){event.preventDefault();return}
+        if(removeKey===project)activateWorkspace(undefined,'temporary')
+        setTasks(items=>items.map(t=>t.projectId===removeKey?{...t,projectHidden:true}:t))
+      }}>
+        <h2>从列表移除工作空间</h2>
+        <label>选择工作空间<select value={removeKey} onChange={event=>setRemoveKey(event.target.value)}>
+          {projects.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <p>{labelsByProject.get(removeKey)}</p>
+        <p>{removalBusy?'请先结束该工作空间中运行的任务。':'仅从列表移除，不删除文件和对话。重新打开原文件夹即可恢复。'}</p>
+        <footer><button type="button" onClick={()=>removeDialog.current?.close()}>取消</button>
+          <button disabled={removalBusy} className="confirmDelete">确认移除</button></footer>
+      </form>
+    </dialog>
     {taskAction&&actionTask&&<TaskDialog action={taskAction.action} name={actionTask.name} onConfirm={confirmTaskAction} onClose={()=>setTaskAction(undefined)}/>}
     {iterationOpen&&<DocumentIteration key={task.id} draftSource={iterationSource} reviewedFile={reviewedEntry?.file} reviewedSource={reviewedSource}
       comparison={selectedComparison} selectComparisonFiles={selectComparisonFiles}

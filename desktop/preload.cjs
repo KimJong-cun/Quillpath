@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     configure: (id,input) => ipcRenderer.invoke('workspace:configure',id,input),
     graph: (id,graph) => ipcRenderer.invoke('workspace:graph',id,graph),
     choose: () => ipcRenderer.invoke('workspace:choose'),
+    temporary: task => ipcRenderer.invoke('workspace:temporary',task),
+    clearTemporary: () => ipcRenderer.invoke('workspace:clear-temporary'),
     restore: identity => ipcRenderer.invoke('workspace:restore', identity),
     importItems: (id, kind, files) => ipcRenderer.invoke('workspace:import', id, kind, files?.map(file => webUtils.getPathForFile(file))),
     saveMemory: (id, entry) => ipcRenderer.invoke('workspace:save-memory', id, entry),

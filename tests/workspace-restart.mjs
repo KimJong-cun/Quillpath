@@ -57,7 +57,7 @@ try{
   await selector.selectOption(a)
   await expect(draft).toHaveValue('甲')
   await selector.selectOption('temporary')
-  await expect(page.locator('button.folder')).toHaveCount(0)
+  await expect(page.locator('button.folder')).toHaveText('临时文件')
   await assert.rejects(page.evaluate(()=>window.eiagentDesktop.workspace.restore('unknown')))
   await page.evaluate(async()=>{
     const db=await new Promise(resolve=>{
@@ -74,7 +74,7 @@ try{
   await page.reload()
   await expect(selector).toHaveValue('temporary')
   await expect(draft).toHaveValue('旧草稿')
-  await expect(page.locator('button.folder')).toHaveCount(0)
+  await expect(page.locator('button.folder')).toHaveText('临时文件')
   await page.waitForFunction(async()=>{
     const db=await new Promise(resolve=>{
       const req=indexedDB.open('eiagent.conversations',1)
@@ -105,6 +105,37 @@ try{
   await page.getByLabel('任务操作',{exact:true}).selectOption('move:'+a)
   await expect(selector).toHaveValue(a)
   await expect(draft).toHaveValue('旧草稿')
+  // The migration fixture replaced the task store above; reopen B before testing isolation.
+  await app.evaluate(({dialog},path)=>{
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})
+  },join(data,'B','同名'))
+  await selector.selectOption('open-folder')
+  await expect(selector).toHaveValue(b)
+  await selector.selectOption(a)
+  await expect(draft).toHaveValue('旧草稿')
+  await app.evaluate(({dialog},path)=>{
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})
+  },join(data,'A','同名'))
+  const remove=async()=>{
+    await selector.selectOption('remove-project')
+    const dialog=page.getByRole('dialog',{name:'从列表移除工作空间'})
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('选择工作空间')).toHaveValue(a)
+    return dialog
+  }
+  await (await remove()).getByText('取消').click()
+  await expect(selector).toHaveValue(a)
+  await (await remove()).getByText('确认移除').click()
+  await expect(selector).toHaveValue('temporary')
+  await expect(selector.locator(`option[value="${a}"]`)).toHaveCount(0)
+  await page.reload()
+  await expect(selector).toBeEnabled()
+  await expect(selector.locator(`option[value="${a}"]`)).toHaveCount(0)
+  await expect(selector.locator(`option[value="${b}"]`)).toHaveCount(1)
+  await selector.selectOption('open-folder')
+  await expect(selector).toHaveValue(a)
+  await expect(draft).toHaveValue('旧草稿')
+  console.log('PASS remove, cancel, reload and reopen with draft')
   console.log('PASS Electron: same name, switch, restart, detached, unknown ID, migration with PDF, reload, assignment')
 }finally{
   await app?.close()

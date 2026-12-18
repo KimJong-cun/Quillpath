@@ -113,6 +113,15 @@ export function officeSession(runtime = process.env.EIAGENT_OFFICE_RUNTIME || pa
         return saved
       } finally { draft.deciding = false }
     },
+    async clearTemporary(include) {
+      if([...running.values()].some(job=>include(job.root)))throw Error('请等待 Office 任务结束')
+      for(const [id,draft] of drafts){
+        if(!include(draft.root))continue
+        if(draft.deciding)throw Error('请等待文件保存完成')
+        await rm(draft.directory,{recursive:true,force:true,maxRetries:3})
+        drafts.delete(id)
+      }
+    },
     async close() {
       running.forEach(({controller}) => controller.abort())
       await Promise.allSettled(Array.from(drafts.values(), ({directory}) => rm(directory, {recursive: true, force: true})))

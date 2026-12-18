@@ -68,5 +68,5 @@ export function codingSession() {
     return result
   }
   return {write,run,status:(root,id)=>waitForOutput(lookup(root,id),3000),stop,
-    close:()=>Promise.all([...jobs.values()].filter(job=>!job.finished).map(job=>stop(job.root,job.id)))}
+    close:(include=()=>true)=>Promise.all([...jobs.values()].filter(job=>!job.finished&&include(job.root)).map(job=>stop(job.root,job.id)))}
 }

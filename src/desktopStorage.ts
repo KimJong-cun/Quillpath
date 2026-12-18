@@ -87,7 +87,7 @@ export type Message = {
   documentComparisons?: DocumentComparison[]
   documentComparisonError?: string
 }
-export type Task = {id?: string, projectId?:string, projectLabel?:string, projectCurrent?:boolean, pinned?:boolean, archived?:boolean, completed?:boolean, lastActivity?:number, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
+export type Task = {id?: string, projectId?:string, projectLabel?:string, projectCurrent?:boolean, projectHidden?:boolean, pinned?:boolean, archived?:boolean, completed?:boolean, lastActivity?:number, named?: boolean, name: string, draft: string, draftImages?: File[], messages: Message[],
   document?: DocumentDraft, contextSummary?: ContextSummary}
 
 type ProjectNotes = Record<string,{text:string,sourceId:string,sourceName:string}>

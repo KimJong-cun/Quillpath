@@ -7,7 +7,7 @@ const settings=readFileSync('src/Providers.tsx','utf8')
 const present=settings.includes('{memoryControl}')&&src.includes('memoryControl={<MemoryControl')
 console.log('settings control:',present)
 assert.ok(present)
-const code=src.slice(src.indexOf('function clearSummaryCache('),src.indexOf('function App('))
+const code=src.slice(src.indexOf('function clearSummaryCache('),src.indexOf('function onlyDraftChanged('))
 const js=transformSync(code,{loader:'tsx',jsx:'transform'}).code
 const clear=new Function(js+';return clearSummaryCache')()
 const tasks=[{id:'1',projectId:'a',contextSummary:{through:1,text:'a'},messages:[{text:'原文',attachments:[1]}]},{id:'2',projectId:'b',contextSummary:{through:2,text:'b'},messages:[]},{id:'3',messages:[]}]

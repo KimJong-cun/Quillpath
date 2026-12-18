@@ -1,7 +1,7 @@
 import {app, dialog, ipcMain, Menu, net, shell} from 'electron'
 import {createHash, randomUUID} from 'node:crypto'
 import {watch} from 'node:fs'
-import {open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
+import {lstat, mkdir, open, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {profile,configure,readGraph,saveGraph} from './project.mjs'
@@ -129,6 +129,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
     }
   })
   let picking = false
+  let watchedId
   let stopWatching = () => {}
   window.once('closed', () => stopWatching())
 
@@ -140,11 +141,13 @@ export function registerWorkspaceHandlers(window, checkSender) {
     } catch {
       return
     }
+    watchedId=id
     let timer
     const changed = new Set()
     let refreshAll = false
     stopWatching = () => {
       clearTimeout(timer)
+      watchedId=undefined
       watcher.close()
     }
     watcher.on('error', stopWatching)
@@ -164,9 +167,64 @@ export function registerWorkspaceHandlers(window, checkSender) {
     })
   }
 
+  const temporaryBase=path.join(app.getPath('userData'),'temporary-workspaces')
+  const temporaryIds=new Set()
+  let clearingTemporary=false
+  const inTemporary=directory=>{
+    const rel=path.relative(temporaryBase,directory)
+    return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
+  }
+  async function managedDirectory(directory){
+    await mkdir(directory).catch(error=>{if(error.code!=='EEXIST')throw error})
+    if(!(await lstat(directory)).isDirectory()||path.relative(directory,await realpath(directory)))throw Error('临时目录位置异常')
+  }
+  ipcMain.handle('workspace:temporary',async(event,task)=>{
+    checkSender(event)
+    if(typeof task!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(task))throw Error('无效的任务编号')
+    if(picking)throw Error('正在切换工作空间')
+    const root=path.join(temporaryBase,identityOf(task))
+    const id=[...temporaryIds].find(key=>roots.get(key)===root)??randomUUID()
+    temporaryIds.add(id)
+    roots.set(id,root)
+    activeId=id
+    stopWatching()
+    // Do not recreate an empty directory merely because the tree was refreshed after a purge.
+    const info=await lstat(root).catch(error=>{if(error.code!=='ENOENT')throw error})
+    if(info){
+      await managedDirectory(temporaryBase)
+      await managedDirectory(root)
+      if(activeId===id)watchRoot(id,root)
+    }
+    return {id,name:'临时对话',localPath:root,identity:identityOf(root)}
+  })
+  ipcMain.handle('workspace:clear-temporary',async event=>{
+    checkSender(event)
+    if(picking||savingDeliveries.size)throw Error('请等待文件操作完成')
+    picking=true
+    clearingTemporary=true
+    try{
+      await managedDirectory(temporaryBase)
+      if(temporaryIds.has(activeId)){stopWatching();activeId=undefined}
+      await coding.close(inTemporary)
+      await office.clearTemporary(inTemporary)
+      const removed=new Set([...temporaryIds].map(id=>identityOf(roots.get(id))))
+      for(const id of temporaryIds)roots.delete(id)
+      temporaryIds.clear()
+      for(const entry of await readdir(temporaryBase,{withFileTypes:true})){
+        if(!/^[a-f0-9]{64}$/.test(entry.name))continue
+        if(!entry.isDirectory())throw Error('临时任务目录异常')
+        const directory=path.join(temporaryBase,entry.name)
+        await rm(directory,{recursive:true,force:true,maxRetries:3})
+        removed.add(identityOf(directory))
+      }
+      return [...removed]
+    }finally{clearingTemporary=false;picking=false}
+  })
+
   async function openRoot(directory) {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw Error('Invalid workspace')
     const root = await realpath(directory)
+    if(inTemporary(root))throw Error('临时任务目录不能作为正式工作空间')
     const contents = await opendir(root)
     await contents.close()
     return root
@@ -187,6 +245,13 @@ export function registerWorkspaceHandlers(window, checkSender) {
     if (!root || !Array.isArray(parts) || parts.some(part =>
       typeof part !== 'string' || !part || part === '.' || part === '..' || /[\\/:]/.test(part))) {
       throw Error('Invalid workspace entry')
+    }
+    if(temporaryIds.has(id)){
+      if(clearingTemporary)throw Error('正在清理临时目录')
+      await managedDirectory(temporaryBase)
+      await managedDirectory(root)
+      if(!temporaryIds.has(id))throw Error('临时目录已清理')
+      if(activeId===id&&watchedId!==id)watchRoot(id,root)
     }
     const target = await realpath(path.join(root, ...parts))
     const relative = path.relative(root, target)
@@ -248,7 +313,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
     if(picking)throw Error('正在切换工作空间')
     const pending=pendingProject?.id===id?pendingProject:null
     const root=pending?.root??(activeId===id?roots.get(id):undefined)
-    if(!root)throw Error('请重新选择目录')
+    if(!root||temporaryIds.has(id))throw Error('请重新选择目录')
     picking=true
     try{
       if(await openRoot(root)!==root)throw Error('目录发生变化')
@@ -319,6 +384,10 @@ export function registerWorkspaceHandlers(window, checkSender) {
 
   ipcMain.handle('workspace:list', async (event, id, parts) => {
     checkSender(event)
+    if(temporaryIds.has(id)&&Array.isArray(parts)&&!parts.length){
+      const exists=await lstat(roots.get(id)).catch(error=>{if(error.code!=='ENOENT')throw error})
+      if(!exists)return []
+    }
     const directory = await resolveEntry(id, parts)
     const entries = await readdir(directory, {withFileTypes: true})
     return entries.filter(entry => (parts.length || entry.name.toLowerCase() !== '.agent') &&

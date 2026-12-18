@@ -1,5 +1,17 @@
 # Quillpath 开发交接
 
+## Quillpath 0.1.8 工作空间移除与打包（未编号、PKG-001/002）
+
+src/main.tsx、desktopStorage.ts、style.css：从下拉菜单选择并确认移除，仅隐藏对应工作空间，保留文件和对话，重开恢复。更新 docs/usage.md、package.json、package-lock.json。tests/workspace-restart.mjs 改前找不到移除项，改后通过取消、移除、重载及重开草稿回归。temporary-workspace、workspace-tasks、updates、release-clean、npm.cmd run check:deps 通过。
+
+npm.cmd run package:win -- --config.directories.output=release/v0.1.8 和 node tests/packaged-updates.mjs release/v0.1.8/win-unpacked 通过，全新配置启动显示 0.1.8，PPT 和图标通过。安装器 157209784 字节，与 latest.yml 的 SHA-512 一致，未签名。下一步核验 GitHub 三个附件及实际升级。
+
+## 桌面临时任务独立目录与缓存清理（未编号）
+
+用户确认选择清空整个临时目录（含未下载的交付文件），保留对话、原文件和正式项目。desktop/workspace.mjs、preload.cjs、coding.mjs、office/session.mjs、src/workspaceFiles.ts、main.tsx：按任务分配用户数据目录下的 temporary-workspaces，按需落盘；复用导入、文件树、工具与交付审阅。清理前二次确认，停止临时程序、移除临时 Office 暂存并使原目录句柄失效。详见 docs/usage.md。
+
+改前 tests/temporary-workspace.mjs 找不到临时文件栏。改后 npm.cmd run build、npm.cmd run check:deps 和 tests/ 下 temporary-workspace、clear-memory、workspace-restart、desktop-storage、workspace-tasks、workspace-ownership、coding、agent-stop 八个 Node 脚本通过。Electron 隔离测试配置使用模拟模型，验证真实 Markdown 落盘、切换与重载、导入副本、清理取消和确认、目录链接外的原稿保留。本轮未清理用户实际数据，未实测 Office 生成及图片服务。下一步打包后复测安装版。
+
 ## 自动授权、Exa、流式预览与计划收尾（未编号）
 
 src/main.tsx、toolAccess.ts、browserTools.ts：默认全部同意，移除模式选择，手动停止共享后同页禁止自动恢复。src/webSearch.ts、Providers.tsx、execution.ts：默认采用 pi-web-access 同款 Exa MCP 搜索，兼容已存联网偏好。计划根据执行进展重新提醒，无进展保留部分答复。src/replyStream.ts、subagent.ts、ReplyActivity.tsx：首段及时刷新，子任务增量预览。同步 docs/usage.md。

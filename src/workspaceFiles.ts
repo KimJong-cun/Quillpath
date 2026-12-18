@@ -27,6 +27,8 @@ export type DesktopWorkspaceBridge = {
   configure?(id:string,input:ProjectConfig):Promise<DesktopWorkspace>
   graph?(id:string,graph:object):Promise<void>
   choose(): Promise<DesktopWorkspace | null>
+  temporary?(task:string):Promise<DesktopWorkspace>
+  clearTemporary?():Promise<string[]>
   restore(identity?:string): Promise<DesktopWorkspace | null>
   importItems(id: string, kind: WorkspaceImportKind, files?: File[]): Promise<WorkspaceImportResult | null>
   list(id: string, parts: string[]): Promise<{name: string, kind: WorkspaceEntry['kind']}[]>

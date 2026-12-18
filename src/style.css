@@ -109,6 +109,8 @@
 .taskDialog::backdrop{background:#252a3142}
 .taskDialog h2{margin:0 0 12px;font-size:18px}
 .taskDialog label{display:grid;gap:6px}
+.removeWorkspace select{min-width:0;width:100%;padding:7px;color:var(--ink);background:var(--field);border:1px solid var(--edge);border-radius:6px}
+.removeWorkspace p{overflow-wrap:anywhere}
 .taskDialog input{padding:7px;border:1px solid #bdc3cd;border-radius:6px}
 .taskDialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .taskDialog button{padding:5px 10px}
