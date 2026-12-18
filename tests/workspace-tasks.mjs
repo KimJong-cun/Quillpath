@@ -21,7 +21,8 @@ try {
   await page.goto('http://localhost/index.html')
   const choose = async id => {
     await page.evaluate(value => {window.project = value}, id)
-    await page.locator('select.projectSwitcher').selectOption('open-folder')
+    await page.locator('.projectSwitcher').click()
+    await page.locator('[data-workspace="open-folder"]').click()
     await page.locator('button.folder').waitFor()
   }
   const draft = page.locator('textarea[aria-label="消息"]')
@@ -36,9 +37,11 @@ try {
   console.log('A restored:', JSON.stringify(await draft.inputValue()))
   assert.equal(await draft.inputValue(), 'A draft')
   const selector = page.getByLabel('切换工作空间', {exact:true})
-  await selector.selectOption('temporary')
+  await selector.click()
+  await page.locator(`#workspace-menu [data-workspace="temporary"]`).click()
   await expect(draft).toHaveValue('临时')
-  await selector.selectOption('B')
+  await selector.click()
+  await page.locator(`#workspace-menu [data-workspace="${'B'}"]`).click()
   await expect(draft).toHaveValue('B draft')
   for (let i = 0; i < 3; i++) await page.locator('button.new').click()
   assert.equal(await page.locator('.taskName').count(), 2)

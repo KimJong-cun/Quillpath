@@ -231,7 +231,8 @@ export function Reader({url, target, onTarget, source, wordExportName, position,
 
   function savePosition(nextPage: number, scroller: HTMLDivElement) {
     const range = scroller.scrollHeight - scroller.clientHeight
-    const progress = range > 0 ? scroller.scrollTop / range : 0
+    // scrollTop may be fractional while the two heights are rounded CSS pixels.
+    const progress = range > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / range)) : 0
     lastScrollTop.current = scroller.scrollTop
     reading.current = {page: nextPage, progress, zoom}
     setPage(nextPage)

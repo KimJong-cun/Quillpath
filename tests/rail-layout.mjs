@@ -13,6 +13,7 @@ import {WorkspaceTree} from './src/WorkspaceTree'
 const children=['代码','交付文档','论文交付','论文原文','数据集','experiment','1.docx','任务书局部截图——基于深度学习.docx','model.docx'].map(name=>({name,kind:name.endsWith('docx')?'file':'directory'}))
 const workspace={directory:{name:'遥感',importItems:true,values:()=>children}},labelsByProject=new Map(),project='',choosingWorkspace=false,importingWorkspace=false,workspaceReady=true,closeButton=()=><button><X/></button>,show=()=>{},chooseLabel='打开其他文件夹',createTask=()=>{},searchOpen=false,archiveView=false,archivedCount=0,index=0,visibleTasks=['工作流联调，只用 update_plan','帮我整理当时论文的内容'].map((name,i)=>({item:{id:i,name},i})),groupOf=()=>2,groupCounts=[0,0,2],taskStatus=()=>'',workspaceTreeVersion=0,workspaceReveal=undefined,workspaceImportKind='mixed',workspaceImportNotice='',memoryWarning='',workspaceError='',directory={}
 function Rail(){
+const temporary=false,workspaceMenu=React.useRef(null)
 const [folder,setFolder]=React.useState(true)
 const [tasksOpen,setTasksOpen]=React.useState(true)
 const [importOpen,setImportOpen]=React.useState(false)

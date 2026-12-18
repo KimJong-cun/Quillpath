@@ -327,7 +327,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   },[storage,restoreFailed,tasks,index,files,wordApproval,notes])
   const [workspace,setWorkspace]=useState<{directory:WorkspaceDirectory,revision:number}>()
   const previewReady=useRef(new Set<string>())
-  const queuePreviewSave=useRef<()=>void>(()=>{})
+  const queuePreviewSave=useRef<(immediate?:boolean)=>void>(()=>{})
   const [workspaceError,setWorkspaceError]=useState('')
   const [memoryWarning,setMemoryWarning]=useState('')
   const memoryRoot=useRef<string|undefined>(undefined)
@@ -388,7 +388,8 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       savePreview(identity!,bookmarks)
     }
     persist()
-    queuePreviewSave.current=()=>{
+    queuePreviewSave.current=immediate=>{
+      if(immediate)return persist()
       window.clearTimeout(timer)
       timer=window.setTimeout(persist,180)
     }
@@ -1637,6 +1638,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     }
     show(1,true)
   }
+  const workspaceMenu=useRef<HTMLDivElement>(null)
   const removeDialog=useRef<HTMLDialogElement>(null)
   const [removeKey,setRemoveKey]=useState('')
   const removalBusy=tasks.some(t=>t.projectId===removeKey&&(requests.current.has(t.id)||wordApprovals?.has(t.id)))
@@ -1655,20 +1657,21 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
           <strong>{workspace?.directory.name??labelsByProject.get(project)}</strong>
         </span>
         <ChevronDown size={15}/>
-        <select className="projectSwitcher" aria-label="切换工作空间" title={`切换工作空间：${workspace?.directory.name??labelsByProject.get(project)}`}
-          disabled={choosingWorkspace||importingWorkspace||!workspaceReady} value={project}
-          onChange={event=>{
-            const key=event.target.value
-            if(key==='remove-project'){
-              setRemoveKey(project==='temporary'?projects[0][0]:project)
-              removeDialog.current?.showModal()
-            }else if(key==='open-folder')void chooseWorkspace()
-            else void switchProject(key)
-          }}>
-          {[...labelsByProject].map(([key,label])=><option key={key} value={key}>{label}</option>)}
-          {projects.length>0&&<option value="remove-project">从列表移除工作空间…</option>}
-          <option value="open-folder">{workspace&&!temporary?'打开其他文件夹…':'打开工作空间…'}</option>
-        </select>
+        <button className="projectSwitcher" aria-label="切换工作空间" popoverTarget="workspace-menu"
+          data-project={project} title={labelsByProject.get(project)} disabled={choosingWorkspace||importingWorkspace||!workspaceReady}/>
+      </div>
+      <div id="workspace-menu" popover="auto" ref={workspaceMenu}>
+        {[...labelsByProject].map(([key,label])=><div className="workspaceRow" key={key}>
+          <button type="button" data-workspace={key} aria-current={key===project?'true':undefined} title={label}
+            onClick={()=>{workspaceMenu.current?.hidePopover();void switchProject(key)}}>
+            {key==='temporary'?<MessageSquare/>:<Folder/>}<span>{label}</span>
+          </button>
+          {key!=='temporary'&&<button type="button" data-remove={key} aria-label={'从列表移除 '+label} title="从列表移除，保留文件和对话"
+            onClick={()=>{workspaceMenu.current?.hidePopover();setRemoveKey(key);removeDialog.current?.showModal()}}><Trash2/></button>}
+        </div>)}
+        <button type="button" data-workspace="open-folder" onClick={()=>{workspaceMenu.current?.hidePopover();void chooseWorkspace()}}>
+          <FolderOpen/>{workspace&&!temporary?'打开其他文件夹…':'打开工作空间…'}
+        </button>
       </div>
       <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={()=>show(0,false)}><PanelLeftClose size={17}/></button>
     </div>
@@ -2361,7 +2364,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       : activeFile?.source&&!/\.pdf$/i.test(activeFile.name)
         ? <FilePreview key={active} source={activeFile.source} showReadError={Boolean(activeOfficeDraft)} onOpen={openWeb} initialZoom={fileZooms.current[active]} onZoom={zoom=>{fileZooms.current[active]=zoom;queuePreviewSave.current()}}/>
         : activeFile
-          ? <Reader key={active} target={pdfTarget&&pdfTarget.path===activeFile.workspacePath?pdfTarget:undefined} onTarget={()=>setPdfTarget(undefined)} url={activeFile.url} source={activeFile.source} wordExportName={activeFile.name} position={readingPositions.current[active]} onPosition={position=>{readingPositions.current[active]=position;queuePreviewSave.current()}}/>
+          ? <Reader key={active} target={pdfTarget&&pdfTarget.path===activeFile.workspacePath?pdfTarget:undefined} onTarget={()=>setPdfTarget(undefined)} url={activeFile.url} source={activeFile.source} wordExportName={activeFile.name} position={readingPositions.current[active]} onPosition={position=>{
+            const pageChanged=readingPositions.current[active]?.page!==position.page
+            readingPositions.current[active]=position
+            queuePreviewSave.current(pageChanged)
+          }}/>
           : <div className="empty"><BookOpen/>从左侧文件栏选择文件，或打开对话中的附件。</div>}
     </div>
   </section>
@@ -2450,9 +2457,6 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         setTasks(items=>items.map(t=>t.projectId===removeKey?{...t,projectHidden:true}:t))
       }}>
         <h2>从列表移除工作空间</h2>
-        <label>选择工作空间<select value={removeKey} onChange={event=>setRemoveKey(event.target.value)}>
-          {projects.map(([key,label])=><option key={key} value={key}>{label}</option>)}
-        </select></label>
         <p>{labelsByProject.get(removeKey)}</p>
         <p>{removalBusy?'请先结束该工作空间中运行的任务。':'仅从列表移除，不删除文件和对话。重新打开原文件夹即可恢复。'}</p>
         <footer><button type="button" onClick={()=>removeDialog.current?.close()}>取消</button>

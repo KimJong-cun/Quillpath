@@ -109,7 +109,6 @@
 .taskDialog::backdrop{background:#252a3142}
 .taskDialog h2{margin:0 0 12px;font-size:18px}
 .taskDialog label{display:grid;gap:6px}
-.removeWorkspace select{min-width:0;width:100%;padding:7px;color:var(--ink);background:var(--field);border:1px solid var(--edge);border-radius:6px}
 .removeWorkspace p{overflow-wrap:anywhere}
 .taskDialog input{padding:7px;border:1px solid #bdc3cd;border-radius:6px}
 .taskDialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
@@ -956,7 +955,7 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 .projectTitle { position:relative; flex:1; font-size:15px; font-weight:600; color:var(--ink); }
 .projectTitle span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .projectTitle svg { flex:none; color:var(--muted); }
-.projectSwitcher { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.projectTitle .projectSwitcher { anchor-name:--workspace-trigger; position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .projectTitle:focus-within { outline:2px solid var(--accent); outline-offset:3px; border-radius:4px; }
 .workspaceLayout aside > .local {
   margin:0 0 5px; padding:8px 10px; gap:9px; min-height:35px; border:0; border-radius:8px;
@@ -976,7 +975,7 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 .railEmpty { margin:6px 8px; }
 .taskMenu { margin-left:auto; font-size:13px; min-width:0; max-width:104px; border:0; color:var(--muted); background:var(--field); }
 @media (hover:hover) {
-  .tasklist > div:not(:hover):not(:focus-within) .taskAction { opacity:0; }
+  .tasklist > div:not(:hover):not(:focus-within) .taskAction:not(:last-child) { opacity:0; }
 }
 .projectNotes { padding:12px 18px; font-size:13px; }
 .projectNotes textarea { display:block; width:100%; min-height:80px; color:var(--ink); background:var(--wash); }
@@ -1097,7 +1096,7 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 .workspaceLayout aside .railIcon svg { width: 15px; height: 15px; }
 .workspaceLayout aside .railFiles { min-width: 0; overflow-wrap: anywhere; }
 @media (hover:hover) {
-  .workspaceLayout .tasklist > div:not(:hover):not(:focus-within) .taskAction {
+  .workspaceLayout .tasklist > div:not(:hover):not(:focus-within) .taskAction:not(:last-child) {
     width: 0; padding: 0; border: 0; margin: 0; overflow: hidden;
   }
 }
@@ -1106,3 +1105,21 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 .agentTree details { padding-block:4px }
 .agentTree summary { cursor:pointer; font-weight:500 }
 .agentTree button { font:inherit; color:inherit; border:1px solid currentColor; border-radius:6px; background:transparent; cursor:pointer }
+
+#workspace-menu {
+  position:fixed; position-anchor:--workspace-trigger; inset:auto; top:anchor(bottom); left:anchor(left);
+  margin:6px 0 0; width:min(420px,calc(100vw - 36px)); max-height:65vh; overflow:auto;
+  padding:5px; border:1px solid var(--edge); border-radius:10px; background:var(--surface);
+  color:var(--ink); box-shadow:0 8px 26px #30271b28;
+}
+#workspace-menu .workspaceRow { display:flex; align-items:center; border-radius:6px; }
+#workspace-menu .workspaceRow:has([aria-current]), #workspace-menu .workspaceRow:hover { background:var(--hover); }
+#workspace-menu button { display:flex; align-items:center; justify-content:flex-start; gap:8px; min-width:0; height:36px; padding:0 9px; background:none; border:0; color:inherit; }
+#workspace-menu button[data-workspace] { flex:1; }
+#workspace-menu button[aria-current] { color:var(--accent); font-weight:600; }
+#workspace-menu button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left; }
+#workspace-menu svg { flex:none; width:16px; height:16px; }
+#workspace-menu button[data-remove] { flex:none; color:var(--muted); }
+#workspace-menu button[data-remove]:hover,.workspaceLayout .tasklist .taskAction:last-child:hover { color:var(--error-text); background:var(--field); }
+#workspace-menu > button { width:100%; border-top:1px solid var(--edge); margin-top:4px; color:var(--accent); }
+#workspace-menu > button:hover { background:var(--hover); }

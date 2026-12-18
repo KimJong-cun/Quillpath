@@ -19,7 +19,8 @@ async function chooseWorkspace(page, path) {
   await app.evaluate(({dialog}, selected) => {
     dialog.showOpenDialog = async () => ({canceled: !selected, filePaths: selected ? [selected] : []})
   }, path)
-  await workspaceButton(page).selectOption('open-folder')
+  await workspaceButton(page).click()
+  await page.locator('#workspace-menu [data-workspace="open-folder"]').click()
   if(path&&!opened.has(path)){
     await page.getByRole('button',{name:'保存工作空间'}).click()
     opened.add(path)

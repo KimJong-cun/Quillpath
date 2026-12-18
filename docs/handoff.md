@@ -1,5 +1,11 @@
 # Quillpath 开发交接
 
+## 0.1.8 最终包：逐行垃圾桶（未编号、PKG-001/002）
+
+src/main.tsx、style.css、docs/usage.md：工作空间列表每行直接移除，弹窗核对路径，不再二次选择；任务垃圾桶常驻。更新相关选择器用例。src/Reader.tsx 修复小数滚动导致进度超过 1、重启页码复位，翻页立即保存。改前 workspace-restart 找不到垃圾桶、preview-restart 重启回第一页。改后 preview-restart、workspace-restart、temporary-workspace、workspace-tasks、clear-memory、updates、release-clean、rail-layout src --header、npm.cmd run build、npm.cmd run check:deps 通过。
+
+本次最终构建目录 release/v0.1.8-trash（取代下方未公开的初稿），electron-builder 使用本机 Electron 39.8.10 ZIP 及本轮准备的运行时。node tests/packaged-updates.mjs release/v0.1.8-trash/win-unpacked 和打包版工作空间移除/恢复验证通过。安装器 157211360 字节、未签名，SHA-512 匹配 latest.yml。下一步验证线上附件与实际升级。
+
 ## Quillpath 0.1.8 工作空间移除与打包（未编号、PKG-001/002）
 
 src/main.tsx、desktopStorage.ts、style.css：从下拉菜单选择并确认移除，仅隐藏对应工作空间，保留文件和对话，重开恢复。更新 docs/usage.md、package.json、package-lock.json。tests/workspace-restart.mjs 改前找不到移除项，改后通过取消、移除、重载及重开草稿回归。temporary-workspace、workspace-tasks、updates、release-clean、npm.cmd run check:deps 通过。

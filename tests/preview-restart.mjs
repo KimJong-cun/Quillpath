@@ -21,10 +21,11 @@ async function choose(id){
   await app.evaluate(({dialog},path)=>{
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})
   },path)
-  await selector.selectOption('open-folder')
+  await selector.click()
+  await page.locator(`#workspace-menu [data-workspace="open-folder"]`).click()
   await page.getByRole('button',{name:'保存工作空间'}).click()
-  await expect(selector.locator('option:checked')).toHaveText(path)
-  return selector.inputValue()
+  await expect(selector).toHaveAttribute('title',path)
+  return selector.getAttribute('data-project')
 }
 try{
   const root=join(data,'A','同名')
@@ -43,7 +44,7 @@ try{
   console.log('before: 2 / 2')
   await app.close()
   await start()
-  await expect(selector).toHaveValue(a)
+  await expect(selector).toHaveAttribute('data-project',a)
   await expect(page.locator('button.folder')).toBeVisible()
   const tabs=()=>page.getByRole('tablist',{name:'预览标签'}).getByRole('tab')
   await expect(tabs()).toHaveCount(2)

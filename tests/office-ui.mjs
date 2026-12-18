@@ -87,7 +87,7 @@ try {
   await app.evaluate(({dialog}, directory) => {dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]})}, workspace)
   await button('选择工作空间').click()
   await page.getByRole('button',{name:'保存工作空间'}).click()
-  await expect(page.locator('select.projectSwitcher option:checked')).toHaveText(workspace)
+  await expect(page.locator('.projectSwitcher')).toHaveAttribute('title',workspace)
   await button('新建任务').click()
 
   const mode = page.getByLabel('权限模式')
