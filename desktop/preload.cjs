@@ -2,6 +2,7 @@ const {contextBridge, ipcRenderer, webUtils} = require('electron')
 let pdfConversionId = 0
 
 contextBridge.exposeInMainWorld('eiagentDesktop', {
+  taskAlert: process.platform==='win32'?(status,notify,sound)=>ipcRenderer.invoke('task:alert',status,notify,sound):undefined,
   windowControls: process.platform==='win32'?{
     run: action=>ipcRenderer.invoke('window:control',action),
     subscribe: callback=>{
@@ -70,7 +71,7 @@ contextBridge.exposeInMainWorld('eiagentDesktop', {
     cancel: id => ipcRenderer.invoke('image-extension:cancel', id),
   },
   workspace: {
-    saveDocument: (id, name, data, expectedRevision) => ipcRenderer.invoke('workspace:save-document', id, name, data, expectedRevision),
+    saveDocument: (id, name, data, expectedRevision, ticket) => ipcRenderer.invoke('workspace:save-document', id, name, data, expectedRevision, ticket),
     office: (id,task,action,input) => ipcRenderer.invoke('workspace:office',id,task,action,input),
     readPresentationDraft: (id,task,proposal) => ipcRenderer.invoke('workspace:office',id,task,'read-presentation',{proposal}),
     code: (id,name,args,agent) => ipcRenderer.invoke('workspace:code',id,name,args,agent),

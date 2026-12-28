@@ -1,6 +1,14 @@
 .projectDialog,.study{background:var(--wash);color:var(--ink);padding:18px;overflow:auto;overflow-wrap:anywhere}
 .projectDialog{width:min(440px,94vw);border:1px solid var(--edge);border-radius:16px}
 .projectDialog::backdrop{background:#16273b55}
+.reviewFailure::backdrop{background:#16141266;backdrop-filter:blur(6px)}
+.reviewFailure[open]{display:flex;flex-direction:column;gap:20px;box-sizing:border-box;width:min(640px,94vw);max-height:82dvh;margin:auto;padding:clamp(16px,4vw,28px);box-shadow:0 18px 64px #0003}
+.reviewFailure header{display:flex;align-items:center;gap:10px;color:var(--error-text)}
+.reviewFailure h2{font-size:20px;color:var(--ink);margin:0}
+.reviewFailure header button{margin-left:auto;background:none;border:0;color:var(--muted);display:flex}
+.reviewFailure p{margin:0;overflow:auto;white-space:pre-wrap;font-size:17px;line-height:1.8;padding-right:8px;user-select:text}
+.reviewFailure .confirmStudy{align-self:flex-end;padding:9px 22px;font-size:15px}
+.reply .reviewReasonLink,.study .studyActions .reviewReasonLink{color:var(--error-text);font-size:15px;margin-right:auto}
 .study{flex:1;min-height:0;font-size:13px}
 :is(.projectDialog,.study) :is(input,textarea,select){display:block;width:100%;padding:8px;margin:5px 0 14px;border:1px solid var(--edge);border-radius:7px;color:inherit;background:var(--wash);font:inherit}
 :is(.projectDialog,.study) :is(nav,footer){display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between;margin:12px 0}

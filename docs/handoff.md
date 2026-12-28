@@ -1,5 +1,81 @@
 # Quillpath 开发交接
 
+PKG-001 · v0.1.10：package.json 和 package-lock.json 已升版。npm.cmd run package:win -- --config.directories.output=release/v0.1.10、npm.cmd run check:deps、node tests/packaged-updates.mjs release/v0.1.10/win-unpacked 通过。全新配置显示 0.1.10，PPT、图标通过。未签名安装器 157231777 字节，SHA-512 与 latest.yml 一致。下一步核验 GitHub Release 和旧版升级。
+
+A07/A17（文件变更体验，未发布）：desktop/agent-files.mjs、workspace.mjs、preload.cjs 和 src/workspaceFiles.ts、main.tsx、style.css、Providers.tsx、agentWorkspace.ts、toolAccess.ts 接入临时目录、自动保存、折叠批量审阅、比较/另存与会话内撤销恢复。旧冲突项无快照时仍需重新提交。新增落盘快照在 .eiagent/history/，重启不恢复操作票据。仅覆盖受管提交，不提供任意程序的删除拦截。
+
+验证：npm.cmd run build、npm.cmd run check:deps（141 模块、358 依赖）、node tests/ 下 agent-workspace、agent-delivery、paper-delivery、research-word 各 .mjs 通过。research-desktop 等待已移除的权限模式控件超时；write-approval 请求 127.0.0.1:5173 被拒绝。后续需迁移历史权限/手动保留用例并补测完整套件。
+
+A07/A17（未发布）：desktop/agent-files.mjs 将送审快照与程序工作目录分离，src/main.tsx 摘要显示快照路径。tests/agent-workspace.mjs 复现工作副本改写导致保留失败；修复后 node tests/agent-workspace.mjs、node tests/agent-delivery.mjs、node_modules/.bin/tsc --noEmit 通过。下一步桌面实测；旧冲突项无快照，需重新送审。
+
+## 科研执行与产物核验（用户需求，未编号，未发布）
+
+新增 desktop/wdi.mjs、src/researchEvidence.ts、tests/research-pipeline.mjs 和 tests/research-word.mjs。desktop/public-data.mjs、agent-files.mjs、workspace.mjs、main.mjs 与 src/agentWorkspace.ts、workspaceFiles.ts、desktopStorage.ts、toolAccess.ts、Providers.tsx、researchGraph.ts、research.ts、paper.ts、experimentDesign.ts 及提示词接入 WDI、工作副本传递、DOI 和定页交付。保留用户旧图谱与文件。
+
+验证：npm.cmd run build、npm.cmd run check:deps（141 模块、358 依赖）通过；node tests/ 下 research-pipeline（WDI_DIR 指向本机归档，复核 142×13 和实际 8 页）、public-data、subagent、agent-tree、agent-workspace、phase6、research、review-limit、research-word、paper-delivery、study-tree 各 .mjs 通过。Node 实际联网 WDI 合并 1846 行，Crossref 回查 2023–2026 年 15 项。research-word 模型响应为测试桩，Python 和 Word 实际运行，从 1 页修订至 2 页后进入待保留。下一步用真实模型在隔离工作区验证完整课题、模板自动适配与图文审查；未打包。
+
+占位草稿（未编号）：补充占位样本扰动依据、派生指标重算及异常平滑检查，更新 src/prompts/data.md 的授权降级、按计算结果写稿和手动替换交接要求。node tests/public-data.mjs、node tests/subagent.mjs 通过。尚需单独实现草稿调度与文末高亮，正式数据门槛不变。
+
+## 三角色调度（未编号，未发布）
+
+主 Agent 调度科研（research：文献、设计、写作、排版）、实验（experiment：数据、代码、统计、制图）、审稿（reviewer：独立只读核验）。设计与数据准备是技能，不再单设角色。新公开实证图谱建议先取样再设计，不自动改写已确认图谱。 src/subagent.ts、Providers.tsx、agentWorkspace.ts、researchGraph.ts、experimentDesign.ts、StudyPanel.tsx、flow.ts 和 prompts；保留旧角色输入映射。npm.cmd run build、npm.cmd run check:deps 和 node tests/{subagent,agent-tree,public-data,review-limit,phase6,agent-workspace,study-tree,paper-delivery}.mjs 各项通过。下一步真实模型验证先采样；未处理旧图谱缺原表问题。
+
+## 科研审核上限与简化方案（未编号，未发布）
+
+用户确认按审核项默认两次含首审，设置可调 1–5；最后一轮同时审查简化备选，不以模拟代替实证。src/main.tsx、Providers.tsx、researchGraph.ts、experimentDesign.ts、paper.ts、agentWorkspace.ts：合并兼容的设计预审，数据助手只读补证，修订后复审。src/workspaceFiles.ts、desktop/agent-files.mjs 修复隐藏目录导致交付找不到副本和实验数据无法保留。node tests/review-limit.mjs、public-data、subagent、phase6、agent-tree、agent-workspace、study-tree、paper-delivery、desktop-preview 各 .mjs 通过；npm.cmd run build、npm.cmd run check:deps 通过。旧图谱内存副本核对 r3 合并 r4，不改磁盘。下一步真实模型续跑验证数据可得性。
+
+## 未编号 · 年鉴原表采集（未发布）
+
+desktop/public-data.mjs、src/agentWorkspace.ts、toolAccess.ts、prompts/data.md、tests/public-data.mjs：支持按出版年和目录表名获取 JPG，返回来源与 SHA-256，保存待保留副本。先前 404 的 2024 表图顺序重测均已成功，实际查看 2-5、3-9、16-37 表头；未进行整表 OCR。node tests/public-data.mjs、npm.cmd run build、npm.cmd run check:deps 通过。下一步跨年数值与口径核验。
+
+## 科研数据助手升级（未编号，未发布）
+
+desktop/public-data.mjs、workspace.mjs、src/agentWorkspace.ts、toolAccess.ts、workspaceFiles.ts、Providers.tsx、experimentDesign.ts、prompts/data.md、main.tsx、execution.ts：data 子任务新增 public_data 与 save_dataset，数据副本可审阅；模拟需确认，不能通过正式数据节点。预审可按已授权范围查年鉴目录。tests/public-data.mjs 从缺模块、缺工具和缺年份映射到通过，覆盖接口、模拟、权限和图谱。实测国家统计局 2024 年鉴目录、世界银行 CHN 人口 4 行、HF 检索和拆分及 demo1 两行；年鉴目录部分表链接实测 404，不能当作数值。node tests/public-data.mjs、subagent、agent-tree、phase6、activity、study-tree 各 .mjs 测试及 npm.cmd run build、npm.cmd run check:deps 通过。下一步验证具体省级指标来源与跨年可比性，未打包。
+
+## 未编号 · 实验预审补证零查询修复（未发布）
+
+src/experimentDesign.ts、Providers.tsx、tests/subagent.mjs：从旧预审记录恢复意见，已识别的公开数据范围先补查再设计，区分无合规词和搜索空结果。node tests/subagent.mjs 改前检索次数断言失败，改后与 node tests/phase6.mjs、npm.cmd run build、npm.cmd run check:deps 通过。只读使用当前 r3/d1 范围实测 Exa 两次，模拟设计与复审均收到来源，未核实原始面板或调用真实模型。下一步重启源码版后续跑。
+
+## 实验预审自动补证（未编号，未发布）
+
+src/experimentDesign.ts、researchGraph.ts、Providers.tsx：用户允许预审前按已确认的下游公开数据范围查来源、候选覆盖，禁止提前执行正式数据节点。评审提出合规关键词时每次设计执行最多补查一次、两条查询，修订后独立复审。tests/subagent.mjs 改前 BLOCKED 直接失败，改后 Exa/浏览器模拟、越界、取消、复审失败通过。node tests/phase6.mjs、npm.cmd run build、npm.cmd run check:deps 通过。只读检查当前 r3 能定位 d1；未改旧图谱。下一步实际联网验证。
+
+## UI-001/002 右栏视图与子任务 Markdown（未发布）
+
+src/main.tsx、ReplyActivity.tsx、workbench.css、subagent.ts：科研右栏固定预览、子任务、科研图谱，切换保留文件和选中子任务，复用回复 Markdown，完成后保留已有 3000 字符预览。tests/agent-card.mjs 改前缺标题且完成后丢预览；tests/study-tree.mjs 改用实际失败弹窗验收。npm.cmd run build、npm.cmd run check:deps 及 node tests/ 下 agent-card、study-tree、activity、subagent、agent-tree、desktop-preview、browser-sharing 的 .mjs 用例通过。下一步随版本打包。
+
+## 主任务 Windows 提醒（未编号，未发布）
+
+desktop/main.mjs、preload.cjs、src/desktopStorage.ts、main.tsx、Providers.tsx：用户确认仅主任务完成和失败提醒，Windows 通知与提示音独立，默认均开启。node tests/task-alerts.mjs 改前找不到开关，改后通过（Electron 拦截通知与蜂鸣，验证成功、失败、四种组合与重载）。npm.cmd run build、npm.cmd run check:deps 通过。下一步安装版实测 Windows 横幅、点击和实际音效。
+
+## UI-001 实验预审失败提示（未发布）
+
+src/execution.ts、StudyPanel.tsx、main.tsx、ReplyActivity.tsx、researchGraph.css：解析实验预审与阶段复核失败，图谱与任务摘要均可查看原因。node tests/activity.mjs 改前长文本断言失败，改后通过。临时 Playwright 组件验证实验预审弹窗两种宽度、滚动与关闭；node tests/phase6.mjs、npm.cmd run build、npm.cmd run check:deps 通过。下一步用实际科研任务验收自动弹出。
+
+## UI-001 科研复核提示（未发布）
+
+src/StudyPanel.tsx、src/main.tsx、src/researchGraph.css：阶段复核未通过时居中弹窗，图谱可重看，恢复旧项目不自动弹出。临时 Playwright 组件测试核对 1280/360 宽度居中、背景虚化、17px 长文滚动、Esc 和按钮关闭。npm.cmd run build、npm.cmd run check:deps 通过。下一步随版本打包。
+
+## WEB-001/002 工具失败与运行中切换（未发布）
+
+src/main.tsx、Providers.tsx：运行中刷新联网方式，拒绝过期搜索和跨共享页调用。toolAccess.ts、execution.ts、ReplyActivity.tsx：补齐控制工具名称，安全显示科研依赖、格式与共享错误。tests/activity.mjs 改前缺少科研名称，tests/browser-sharing.mjs 改前旧请求仍发送；改后两项、node tests/phase6.mjs、npm.cmd run build、npm.cmd run check:deps 通过。临时任务切换测试按实际清空预览行为核验。下一步随版本打包，历史失败原因无法还原。
+
+## WS-001 科研目录精简（未发布）
+
+desktop/project.mjs 复用空目录初始化，desktop/workspace.mjs 隐藏根目录 .eiagent。旧目录不删。node tests/phase6.mjs 改前多出八个目录，改后通过；node tests/desktop-preview.mjs、npm.cmd run check:deps 通过。下一步随版本打包。
+
+## 选中行垃圾桶（未编号，未发布）
+
+src/style.css、src/workbench.css：工作空间及任务选中、悬停或键盘聚焦时垃圾桶为红色。node tests/rail-layout.mjs src --header 改前颜色断言失败，改后三主题及 npm.cmd run build 通过。下一步随版本打包。
+
+## UI-001/002 工作台全局精修（未发布）
+
+src/main.tsx、src/workbench.css：空任务提供 PDF、文档和快捷操作入口；紧凑侧栏、栏头、消息、输入区和设置，统一预览空态及焦点样式。tests/workbench-polish.mjs 改前缺少入口，改后 npm.cmd run build、node tests/workbench-polish.mjs、node tests/narrow-ui.mjs、node tests/workbench.mjs、node tests/agent-card.mjs、node tests/rail-layout.mjs src --header 及 Vite preview 下 node tests/basic-ui.mjs 通过。Edge 三主题、360–1440px、含 1.25 DPR，截图 release/workbench-polish/。下一步桌面实机复核再打包。
+
+## 工作空间切换菜单紧凑化（未编号，未发布）
+
+src/style.css、tests/rail-layout.mjs：菜单按内容取宽，最大 320px，行高 31px，路径常规字重，保留垃圾桶热区。改前 420px 超出验收上限；改后 node tests/rail-layout.mjs src --header 三主题和 200/270/340px 侧栏通过，npm.cmd run build、node tests/workspace-restart.mjs 通过。CSS 解析器对原有第 459 行 :has(> textarea:focus) 报错，构建正常。下一步随新版打包；已发布的 0.1.8 未包含此调整。
+
 ## 0.1.8 最终包：逐行垃圾桶（未编号、PKG-001/002）
 
 src/main.tsx、style.css、docs/usage.md：工作空间列表每行直接移除，弹窗核对路径，不再二次选择；任务垃圾桶常驻。更新相关选择器用例。src/Reader.tsx 修复小数滚动导致进度超过 1、重启页码复位，翻页立即保存。改前 workspace-restart 找不到垃圾桶、preview-restart 重启回第一页。改后 preview-restart、workspace-restart、temporary-workspace、workspace-tasks、clear-memory、updates、release-clean、rail-layout src --header、npm.cmd run build、npm.cmd run check:deps 通过。
@@ -727,3 +803,7 @@ src/main.tsx、desktopStorage.ts、contextManager.ts、ChatImages.tsx、workbenc
 ## 2026-12-16 流式对话与关闭定时汇报（未编号）
 
 src/Providers.tsx、replyStream.ts 支持对话、工具和子任务流式接收，合并分片参数后执行，兼容完整 JSON。main.tsx、execution.ts、ReplyActivity.tsx、WorkbenchControls.tsx、workbench.css 移除 30 秒汇报与历史显示。StudyPanel.tsx 默认定位首个可执行节点。更新 docs/usage.md。npm.cmd run build、npm.cmd run check:deps 通过，使用 node 运行 tests 下 progress-reports、auto-context、subagent、workbench、clipboard-images、paper-delivery、research-desktop、study-tree、usage-total、stream 十个 .mjs 均通过。模拟时钟和分片响应覆盖审批、首段显示、65 秒无汇报、停止保留部分回复。下一步实测真实供应商流式支持，未打包。
+
+## Quillpath v0.1.9 发布
+
+PKG-001/002：package.json、package-lock.json 升至 0.1.9，release/v0.1.9-local 已发布 GitHub Latest。依赖检查、全新配置启动、PPT、图标、安装器 SHA-512 和三个附件 GitHub SHA-256 通过。未签名。EXE 和 latest.yml 匿名 HEAD 200；blockmap 重定向后 TLS 失败，待换网络复核并实测升级。

@@ -11,7 +11,10 @@
 @media(max-width:560px){.providerGrid{grid-template-columns:1fr;gap:10px}.providerGrid nav{max-height:130px;overflow:auto}}
 .providers fieldset{border:0;padding:0;margin:0;min-width:0}
 .composerChanges{max-height:min(24dvh,12rem);overflow:auto;border:1px solid var(--edge);border-radius:10px;background:var(--wash);padding:4px 8px}
-.composerChanges > :is(header,ul){font-size:12px}
+.composerChanges > summary{cursor:pointer;font-size:12px;padding:5px;color:var(--muted)}
+.composerChanges :is(header,ul){font-size:12px}
+.composerChanges pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font-size:12px}
+.composerChanges li small{white-space:nowrap;color:var(--muted)}
 .composerChanges header{padding:0 4px 2px;color:var(--muted)}
 .composerChanges ul{list-style:none;margin:0;padding:0}
 .composerChanges li{display:flex;align-items:center;gap:4px;padding:2px 0}
@@ -1066,7 +1069,7 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 }
 
 .workspaceLayout aside .sidehead {
-  min-height: 66px; padding: 7px 0; gap: 6px;
+  min-height: 56px; padding: 5px 0; gap: 5px;
 }
 .workspaceLayout aside .projectTitle {
   min-width: 0; justify-content: space-between; padding: 5px 10px;
@@ -1075,10 +1078,11 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 .workspaceLayout aside .projectTitle:hover { border-color: var(--edge-strong); background: var(--field); }
 .sidehead .workspaceIdentity { display: grid; min-width: 0; text-align: left; gap: 1px; }
 .sidehead .workspaceIdentity small { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 16px; }
-.sidehead .workspaceIdentity strong { overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; line-height: 21px; }
+.sidehead .workspaceIdentity strong { overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; line-height: 19px; }
 .workspaceLayout aside .sidehead > button { width: 36px; height: 36px; flex: none; color: var(--muted); }
 
-.workspaceLayout aside .projectTitle { border: 0; background: transparent; gap: 9px; padding-inline: 8px; }
+.workspaceLayout aside .projectTitle { border: 0; background: transparent; gap: 7px; padding: 4px 7px; }
+.projectTitle:focus-within:not(:has(:focus-visible)) { outline:none; }
 .workspaceLayout aside .projectTitle:hover { background: var(--hover); }
 .workspaceIdentity { flex: 1; }
 .workspaceLayout aside .projectTitle > svg:first-child { color: var(--accent); }
@@ -1108,18 +1112,24 @@ body, .bar, main, .workspaceLayout :is(aside, .sidehead) { background: var(--was
 
 #workspace-menu {
   position:fixed; position-anchor:--workspace-trigger; inset:auto; top:anchor(bottom); left:anchor(left);
-  margin:6px 0 0; width:min(420px,calc(100vw - 36px)); max-height:65vh; overflow:auto;
-  padding:5px; border:1px solid var(--edge); border-radius:10px; background:var(--surface);
-  color:var(--ink); box-shadow:0 8px 26px #30271b28;
+  margin:5px 0 0; box-sizing:border-box; width:max-content; min-width:min(246px,calc(100vw - 36px));
+  max-width:min(320px,calc(100vw - 36px)); max-height:min(360px,62vh); overflow:auto;
+  padding:4px; border:1px solid var(--edge); border-radius:9px; background:var(--surface);
+  color:var(--ink); box-shadow:0 5px 16px #30271b20;
 }
-#workspace-menu .workspaceRow { display:flex; align-items:center; border-radius:6px; }
+#workspace-menu .workspaceRow { display:flex; align-items:center; border-radius:5px; }
 #workspace-menu .workspaceRow:has([aria-current]), #workspace-menu .workspaceRow:hover { background:var(--hover); }
-#workspace-menu button { display:flex; align-items:center; justify-content:flex-start; gap:8px; min-width:0; height:36px; padding:0 9px; background:none; border:0; color:inherit; }
+#workspace-menu button { display:flex; align-items:center; justify-content:flex-start; gap:7px; min-width:0; height:31px; padding:0 8px; background:none; border:0; color:inherit; font-size:13px; font-weight:400; }
 #workspace-menu button[data-workspace] { flex:1; }
 #workspace-menu button[aria-current] { color:var(--accent); font-weight:600; }
-#workspace-menu button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left; }
-#workspace-menu svg { flex:none; width:16px; height:16px; }
-#workspace-menu button[data-remove] { flex:none; color:var(--muted); }
-#workspace-menu button[data-remove]:hover,.workspaceLayout .tasklist .taskAction:last-child:hover { color:var(--error-text); background:var(--field); }
-#workspace-menu > button { width:100%; border-top:1px solid var(--edge); margin-top:4px; color:var(--accent); }
+#workspace-menu button span { font:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left; }
+#workspace-menu svg { flex:none; width:14px; height:14px; }
+#workspace-menu button[data-remove] { flex:none; width:30px; justify-content:center; color:var(--muted); }
+:root { --trash-red:#c41e2a; }
+:root[data-theme=night] { --trash-red:#ff7e7e; }
+#workspace-menu .workspaceRow:has([aria-current]) button[data-remove],
+.workspaceLayout .tasklist > .selected .taskAction:last-child { color:var(--trash-red); }
+#workspace-menu button[data-remove]:is(:hover,:focus-visible),
+.workspaceLayout .tasklist .taskAction:last-child:is(:hover,:focus-visible) { color:var(--trash-red); background:var(--field); }
+#workspace-menu > button { width:100%; border-top:1px solid var(--edge); border-radius:0; margin-top:3px; color:var(--accent); }
 #workspace-menu > button:hover { background:var(--hover); }

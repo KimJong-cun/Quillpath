@@ -247,6 +247,7 @@ try {
     const description = await readFile(join(nextWorkspace, name, 'README.md'), 'utf8')
     assert.ok(description.startsWith('# ' + name + '\n\n') && description.trim().length > name.length + 4)
   }
+  await expect(page.locator('.tree').getByRole('button', {name:'.eiagent', exact:true})).toHaveCount(0)
   const customReadme = join(nextWorkspace, '参考资料', 'README.md')
   await writeFile(customReadme, '自定义模板说明', 'utf8')
   await chooseWorkspace(page, nextWorkspace)

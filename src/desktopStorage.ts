@@ -7,7 +7,7 @@ import type {DesktopImageBridge} from './imageTools'
 import {interruptExecution, type ExecutionAttempt} from './execution'
 import type {DesktopBrowserBridge} from './browserTools'
 
-export type OfficePdfResult = {pdf: Uint8Array<ArrayBuffer>} | {error: string}
+export type OfficePdfResult = {pdf: Uint8Array<ArrayBuffer>,pages?:number} | {error: string}
 export type OcrExtensionStatus = 'pending' | 'packages' | 'models' | 'ready' | 'failed'
 export type PdfWordProgress = {stage: 'prepare'} | {stage: 'save'}
   | {stage: 'download', model: string, percent?: number}
@@ -22,6 +22,7 @@ export type RestoredWordApproval = {checkpoint: WordCheckpoint, decision: boolea
 declare global {
   interface Window {
     eiagentDesktop?: {
+      taskAlert?:(status:'completed'|'failed',notify:boolean,sound:boolean)=>Promise<void>
       windowControls?: {
         run(action:'state'):Promise<boolean>
         run(action:'toggle'|'minimize'|'close'):Promise<void>

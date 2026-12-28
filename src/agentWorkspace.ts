@@ -1,5 +1,5 @@
 import type {Job,Artifact} from './subagent'
-import type {Access,ToolName} from './toolAccess'
+import {isWriteTool,type Access,type ToolName} from './toolAccess'
 import {workspaceRelativePath} from './workspaceFiles'
 import {latestDocumentWork,type DocumentAccess,type DocumentDraft} from './documents'
 
@@ -16,6 +16,8 @@ export function agentWorkspace(job:Job,root:()=>Access,stopTimeoutMs=10000){
   let draft=initial.document?.read()
   const original=draft
   const processes=new Set<string>()
+  const declared=new Map<string,string[]>()
+  let programFailure:string|undefined
   const document:DocumentAccess={
     selection:initial.document?.selection,
     read:()=>draft,
@@ -37,25 +39,89 @@ export function agentWorkspace(job:Job,root:()=>Access,stopTimeoutMs=10000){
     authorize()
     return output
   }
+  type Dataset={rows?:unknown[],synthetic?:boolean,quality?:unknown,image?:ArrayBuffer,url?:string,sha256?:string}
+  let dataset:Dataset|undefined
   async function runCode(name:ToolName,args:Record<string,unknown>,abort:AbortSignal,authorize:()=>void){
     if(!desktopId||!bridge?.agent)throw Error('请先选择桌面工作区')
+    if(name==='public_data'){
+      dataset=undefined
+      authorize()
+      const result=await bridge.agent(desktopId,'public_data',args) as Dataset
+      abort.throwIfAborted();check();authorize()
+      if(result.image instanceof ArrayBuffer){
+        dataset=result
+        const {image,...metadata}=result
+        return metadata
+      }
+      if(!Array.isArray(result.rows))return result
+      dataset=result
+      const preview=result.rows.slice(0,5)
+      return {...result,rows:JSON.stringify(preview).length>12000?[]:preview,notice:'最多预览前五行，超长行省略。save_dataset 保存本次返回的全部行。'}
+    }
+    if(name==='save_dataset'){
+      if(!dataset)throw Error('请先用 public_data 获取数据行，目录和搜索结果不能作为实测数据')
+      if(typeof args.name!=='string'||!/^[\p{L}\p{N}_-]{1,80}$/u.test(args.name))throw Error('请使用 1 至 80 个文字、数字、下划线或短横线命名')
+      if(dataset.image){
+        const path='实验数据/原始数据/'+args.name+'.jpg'
+        const output=await stage(path,dataset.image,false,authorize)
+        return {path:output.copy,target:path,status:'原表图片待保留，未核对数值',url:dataset.url,sha256:dataset.sha256}
+      }
+      const path='实验数据/'+(dataset.synthetic?'模拟数据/':'原始数据/')+args.name+'.json'
+      const output=await stage(path,new TextEncoder().encode(JSON.stringify(dataset,null,2)).buffer,false,authorize)
+      return {path:output.copy,target:path,status:'待用户保留',quality:dataset.quality}
+    }
     if(name==='write_file'){
       const path=workspaceRelativePath(args.path)
       if(typeof args.text!=='string')throw Error('需要完整文本')
       if(/\.(docx|pdf)$/i.test(path))throw Error('请使用文档工具处理二进制文件')
-      const dataNote=state.role==='data'&&/^实验数据\/[^/]+\/README\.md$/.test(path)
+      const dataNote=state.role==='experiment'&&/^实验数据\/[^/]+\/README\.md$/.test(path)
       const manuscript=/\.md$/i.test(path)&&!dataNote
       if(manuscript&&path.startsWith('交付文档/'))throw Error('交付稿请用 write_document 进入正式审阅')
-      const output=await stage(path,new TextEncoder().encode(args.text).buffer,manuscript,authorize)
-      return {path:output.copy,target:path,status:manuscript?'中间稿，未交付':'待用户保留'}
+      const intermediate=manuscript||path.startsWith('临时/')
+      const output=await stage(path,new TextEncoder().encode(args.text).buffer,intermediate,authorize)
+      return {path:output.copy,target:path,status:intermediate?'中间稿，未交付':output.baseline===null?'任务成功后自动保存':'待用户保留'}
     }
     if(name!=='run_program'&&!processes.has(String(args.id)))throw Error('程序不属于本子任务')
     authorize()
-    const result=await bridge.code(desktopId,name,args,agent) as {id:string,running:boolean}
+    let outputs:string[]=[]
+    if(name==='run_program'){
+      const copies=args.input_copies??[]
+      if(!Array.isArray(copies)||copies.length>12)throw Error('最多导入12个上游副本')
+      for(const copy of copies){
+        check();authorize();abort.throwIfAborted()
+        if(!root().allowed.includes('read_text'))throw Error('未授权读取副本')
+        await bridge.agent(desktopId,'importCopy',{agent,copy})
+      }
+      check();authorize();abort.throwIfAborted()
+      for(const field of ['output_files','new_documents']){
+        const paths=args[field]??[]
+        if(!Array.isArray(paths)||paths.length>50)throw Error('程序产物需为相对路径数组')
+        outputs.push(...paths.map(p=>workspaceRelativePath(p)))
+      }
+    }
+    const result=await bridge.code(desktopId,name,args,agent) as {id:string,running:boolean,exitCode?:number|null}
+    if(name==='run_program')declared.set(result.id,outputs)
     if(result.running){
       processes.add(result.id)
       if(abort.aborted||signal.aborted)await cleanup()
-    }else processes.delete(result.id)
+    }else{
+      processes.delete(result.id)
+      const paths=declared.get(result.id)??[]
+      declared.delete(result.id)
+      if(name!=='stop_program'&&result.exitCode!==undefined)programFailure=result.exitCode===0?undefined:
+        `程序执行失败（退出码 ${result.exitCode??'未知'}）。根据程序输出修复并重新运行原任务，不要用无关命令代替验证。`
+      if(result.exitCode===0&&name!=='stop_program'&&paths.length){
+        programFailure='请检查程序输出，修复后重新运行并声明所有产物。'
+        for(const path of new Set(paths)){
+          check();authorize();abort.throwIfAborted()
+          const out=await bridge.agent(desktopId,'capture',{agent,path}) as Artifact
+          check();authorize();abort.throwIfAborted()
+          state.outputs=[...state.outputs.filter(o=>o.copy!==out.copy),out]
+          job.notify()
+        }
+        programFailure=undefined
+      }
+    }
     authorize()
     return {...result,cwd:'.eiagent/agents/'+state.run+'/'+state.id+'/workspace'}
   }
@@ -104,7 +170,7 @@ export function agentWorkspace(job:Job,root:()=>Access,stopTimeoutMs=10000){
       :Boolean(work.file&&item.file===work.file)||item.proposal?.destination?.path===path
     const {file,source}=work
     const target={file,source:source?{...source,delivery:true as const}:source,proposal}
-    const notice='已生成待审阅建议 · 保留后保存到 '+path
+    const notice=source?'已生成待审阅建议 · 保留后更新 '+path:'已生成交付稿 · 任务成功后自动保存，同名文件不覆盖：'+path
     if(!current){parent.commit(current,target);return notice}
     const prior=[current,...current.other??[]].find(matches)
     if(prior?.proposal||prior&&prior.file!==file&&prior!==original)
@@ -119,6 +185,11 @@ export function agentWorkspace(job:Job,root:()=>Access,stopTimeoutMs=10000){
     const cached=cache.get(current)
     if(cached)return cached
     const child:Access={...current,document:current.document?document:undefined,runCode}
+    if(state.role==='reviewer'||job.skill==='design')child.allowed=current.allowed.filter(name=>!isWriteTool(name))
+    if(state.role==='experiment'&&desktopId&&bridge?.agent&&current.allowed?.some(name=>name==='browser_search'||name==='provider_search')){
+      child.allowed=[...current.allowed,'public_data']
+      if(current.allowed.includes('write_file'))child.allowed.push('save_dataset')
+    }
     const {office,stageText}=current
     if(office)child.office={run:(name,args,abort)=>office.run(name,args,abort,state.id)}
     if(stageText)child.stageText=async(file,text,authorize)=>{
@@ -131,5 +202,5 @@ export function agentWorkspace(job:Job,root:()=>Access,stopTimeoutMs=10000){
     cache.set(current,child)
     return child
   }
-  return {access,submit,cleanup,complete:()=>processes.size?'子任务程序仍在运行，请先用 process_status 确认完成或停止程序':undefined}
+  return {access,submit,cleanup,complete:(verifyProgram=false)=>processes.size?'子任务程序仍在运行，请先用 process_status 确认完成或停止程序':verifyProgram?programFailure:undefined}
 }

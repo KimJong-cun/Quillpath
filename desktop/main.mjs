@@ -1,4 +1,4 @@
-import {app,BrowserWindow,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
+import {app,BrowserWindow,Notification,shell,dialog,ipcMain,net,protocol,safeStorage} from 'electron'
 import {createUpdates} from './updater.mjs'
 import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -13,6 +13,7 @@ import {renderPresentationPdf} from './office/preview-ppt.mjs'
 import {registerBrowserTools} from './browser.mjs'
 import {maxWordPreviewBytes,renderWordPdf} from '../demos/file-diff/word-pdf.mjs'
 
+if(process.platform==='win32')app.setAppUserModelId(app.isPackaged?'com.eiagent.desktop':process.execPath)
 protocol.registerSchemesAsPrivileged([{scheme:'eiagent',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}])
 const dist=fileURLToPath(new URL('../dist/',import.meta.url))
 const isWeb=url=>/^https?:\/\//i.test(url)
@@ -39,6 +40,24 @@ function checkSender(event){
   if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame
     ||event.senderFrame?.url!=='eiagent://workspace/') throw new Error('Invalid IPC sender')
 }
+ipcMain.handle('task:alert',(event,status,notify,sound)=>{
+  checkSender(event)
+  if(process.platform!=='win32'||(status!=='completed'&&status!=='failed'))return
+  // Use a silent toast so the independent sound switch never causes a double chime.
+  if(notify===true&&Notification.isSupported()){
+    try{
+      const toast=new Notification({title:status==='completed'?'任务已完成':'任务执行失败',
+        body:status==='completed'?'打开 Quillpath 查看结果。':'打开 Quillpath 查看失败原因。',silent:true})
+      toast.on('click',()=>{
+        if(win.isDestroyed())return
+        if(win.isMinimized())win.restore()
+        win.show();win.focus()
+      })
+      toast.show()
+    }catch{ /* System notifications may be unavailable. */ }
+  }
+  if(sound===true)shell.beep()
+})
 ipcMain.handle('window:control',(event,action)=>{
   checkSender(event)
   switch(action){
@@ -91,8 +110,8 @@ ipcMain.handle('word:preview-pdf',async (event,bytes)=>{
   checkSender(event)
   if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength) return {error:'conversion'}
   if(bytes.byteLength>maxWordPreviewBytes) return {error:'too-large'}
-  const {pdf,error}=await renderWordPdf(Buffer.from(bytes))
-  return pdf ? {pdf:new Uint8Array(pdf)} : {error}
+  const {pdf,error,pages}=await renderWordPdf(Buffer.from(bytes))
+  return pdf ? {pdf:new Uint8Array(pdf),pages:Number(pages)} : {error}
 })
 ipcMain.handle('ppt:preview-pdf', (event,bytes)=>{
   checkSender(event)

@@ -8,6 +8,7 @@ import {profile,configure,readGraph,saveGraph} from './project.mjs'
 import {saveAgentMemory} from './init-workspace.mjs'
 import {codingSession} from './coding.mjs'
 import {runExperiment} from './experiment.mjs'
+import {publicData} from './public-data.mjs'
 import {resourceStore} from './research.mjs'
 import {agentFiles} from './agent-files.mjs'
 import {importWorkspaceItems, isWorkspaceImportKind} from './workspace-import.mjs'
@@ -50,13 +51,22 @@ export function registerWorkspaceHandlers(window, checkSender) {
     const check=()=>{if(activeId!==id)throw Error('工作空间已切换')}
     const root=await resolveEntry(id,[])
     check()
+    if(action==='public_data'){
+      const result=await publicData(input)
+      check()
+      return result
+    }
     if(action==='experiment')return runExperiment(root,input,check)
     if(['put','get','audit'].includes(action))return resources(root,action,input)
+    if(action==='compare')return agents.compare(root,input)
+    if(action==='toggle')return agents.toggle(root,input,check)
     if(action==='merge')return agents.merge(root,input,check)
     if(action==='stage'){
       if(!(input.data instanceof ArrayBuffer))throw Error('缺少工作副本')
       return agents.stage(root,input.agent,input.path,Buffer.from(input.data),check,input.reviewOnly)
     }
+    if(action==='importCopy')return agents.importCopy(root,input.agent,input.copy,check)
+    if(action==='capture')return agents.capture(root,input.agent,input.path,check)
     if(action==='inspect')return agents.inspect(root,input.copy)
     throw Error('未知子任务操作')
   })
@@ -101,7 +111,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
     }
   })
   const savingDeliveries = new Set()
-  ipcMain.handle('workspace:save-document', async (event, id, name, bytes, expectedRevision) => {
+  ipcMain.handle('workspace:save-document', async (event, id, name, bytes, expectedRevision, ticket) => {
     checkSender(event)
     const check = () => {
       if (id !== activeId) throw Error('工作区已切换，请切回生成文档的工作区后再保留')
@@ -123,7 +133,10 @@ export function registerWorkspaceHandlers(window, checkSender) {
           throw Error('磁盘文件已修改。请放弃这份旧建议，再基于最新文档生成建议。')
         }
       }
-      return await publishDelivery(root, name, temporary => writeFile(temporary, Buffer.from(bytes), {flag: 'wx', flush: true}), check, verify)
+      const commit=await agents.prepare(root,'交付文档/'+name,expectedRevision??null,Buffer.from(bytes),ticket,check)
+      const saved=await publishDelivery(root, name, temporary => writeFile(temporary, Buffer.from(bytes), {flag: 'wx', flush: true}), check, verify)
+      commit()
+      return saved
     } finally {
       savingDeliveries.delete(key)
     }
@@ -390,7 +403,7 @@ export function registerWorkspaceHandlers(window, checkSender) {
     }
     const directory = await resolveEntry(id, parts)
     const entries = await readdir(directory, {withFileTypes: true})
-    return entries.filter(entry => (parts.length || entry.name.toLowerCase() !== '.agent') &&
+    return entries.filter(entry => (parts.length || !['.agent', '.eiagent'].includes(entry.name.toLowerCase())) &&
       (entry.isDirectory() || entry.isFile()))
       .map(entry => ({name: entry.name, kind: entry.isDirectory() ? 'directory' : 'file'}))
   })

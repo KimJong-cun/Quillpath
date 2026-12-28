@@ -113,7 +113,7 @@ try{
   assert.match(body,/基线/)
   assert.equal(searches,2)
   const review=page.getByRole('region',{name:'待审文件改动'})
-  await review.getByRole('button',{name:'保留',exact:true}).click()
+  await expect.poll(()=>readFile(join(dir,'交付文档','论文-初稿.md'),'utf8').catch(()=>'' )).toContain('Speed metrics')
   await expect(review).toHaveCount(0)
   const draft=await readFile(join(dir,'交付文档','论文-初稿.md'),'utf8')
   assert.match(draft,/Speed metrics/)

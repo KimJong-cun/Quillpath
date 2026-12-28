@@ -67,6 +67,8 @@ try {
   await sendWrite('保留这段内容')
   await send.waitFor()
   const changes = page.getByRole('region', {name:'待审文件改动'})
+  const expand=()=>page.locator('.composerChanges > summary').click()
+  await expand()
   const keep = changes.getByRole('button', {name:'保留', exact:true})
   const undo = changes.getByRole('button', {name:'撤销', exact:true})
   assert.deepEqual(results[0], {content: '已生成待审阅建议 · output.txt', canWrite: true})
@@ -78,6 +80,7 @@ try {
 
   await sendWrite('丢弃这次修改')
   await send.waitFor()
+  await expand()
   await undo.click()
   await changes.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(() => window.readOutput()), '保留这段内容')
@@ -85,6 +88,7 @@ try {
 
   await sendWrite('过期改动')
   await send.waitFor()
+  await expand()
   await page.evaluate(() => window.writeOutput('手工修改后的内容'))
   await keep.click()
   await page.getByRole('alert').filter({hasText:'磁盘文件已修改'}).waitFor()
@@ -95,6 +99,7 @@ try {
   await page.evaluate(() => { window.pauseWrite = true })
   await sendWrite('撤权后不应覆盖')
   await send.waitFor()
+  await expand()
   await keep.click()
   await page.waitForFunction(() => typeof window.resumeWrite === 'function', null, {timeout: 5000})
   await permission.selectOption('只读')

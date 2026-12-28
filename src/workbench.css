@@ -16,7 +16,7 @@
 .bar .resultsToggle[aria-pressed=true]{color:var(--accent);background:var(--accent-fill)}
 #root>main{height:calc(100dvh - 46px)}
 .workspaceLayout :is(.chat,.preview){border-radius:11px}
-.workspaceLayout .panehead{min-height:44px}
+.workspaceLayout .panehead{height:44px;min-height:44px;padding-inline:12px;gap:7px}
 .workspaceLayout .chat>.panehead{border-bottom:1px solid var(--edge)}
 .chat .panehead h1{margin:0;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600;line-height:1.45;font-size:16px;font-family:inherit;letter-spacing:0}
 .chat .panehead .taskMenu{flex-shrink:0;width:88px;margin-left:auto}
@@ -28,15 +28,15 @@
 .taskSection{color:var(--muted);padding:8px 6px 3px;font-size:12px}
 .taskState{display:inline-flex;align-items:center;gap:4px}
 .taskState::before{content:'';height:6px;width:6px;border-radius:100%;background:currentColor}
-[data-state=执行中] .taskState{color:var(--accent)}
-[data-state=已完成] .taskState{color:var(--success-text)}
-:is([data-state=执行失败],[data-state=等待确认],[data-state=已暂停]) .taskState{color:var(--error-text)}
-.workspaceLayout .composer{position:relative;padding:10px 12px;border-radius:12px}
-.composer>textarea{field-sizing:content;height:auto;min-height:60px;max-height:min(26vh,210px);overflow-y:auto;resize:none;font-size:15px}
+[data-state="执行中"] .taskState{color:var(--accent)}
+[data-state="已完成"] .taskState{color:var(--success-text)}
+:is([data-state="执行失败"],[data-state="等待确认"],[data-state="已暂停"]) .taskState{color:var(--error-text)}
+.workspaceLayout .composer{position:relative;padding:8px 10px;border-radius:11px;margin-block:8px 14px}
+.composer>textarea{field-sizing:content;height:auto;min-height:52px;max-height:min(26vh,210px);overflow-y:auto;resize:none;font-size:15px}
 .composer .sendActions{display:flex;align-items:center;flex:none;align-self:end}
 .composer .sendActions .send{margin:0}
 .composer .sendActions .send+.send{margin-left:6px}
-.composer .sendActions .send[aria-label=停止生成]{background:var(--ink);color:var(--field)}
+.composer .sendActions .send[aria-label="停止生成"]{background:var(--ink);color:var(--field)}
 .composer .modelChoice{flex-wrap:nowrap}
 .composer .modelChoice select::picker(select){min-width:min(210px,90vw);max-height:min(280px,42vh)}
 .composer .modelChoice select option{font-size:13px;line-height:1.4}
@@ -139,8 +139,72 @@
 .agentCardActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .agentCardActions button{border-color:var(--edge-strong);padding:3px 9px}
 .agentCardActions button:first-child{color:var(--accent)}
-.agentDetail{background:var(--surface);color:var(--ink);overflow:auto;overflow-wrap:anywhere;flex:1;padding:18px;line-height:1.75}
-.agentDetail h2{font-size:17px;line-height:1.5;margin:5px 0 12px;white-space:pre-wrap}
-.agentDetail nav{display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--edge);margin-bottom:16px}
-.agentDetail nav button{font-size:13px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
-.agentDetail nav button[aria-pressed=true]{color:var(--accent);border-color:currentColor;font-weight:600}
+.preview .rightHeader nav{display:flex;align-self:stretch;gap:clamp(4px,1vw,16px);min-width:0;overflow-x:auto;margin-right:auto;scrollbar-width:none}
+.preview .rightHeader nav button,.agentDetail nav button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);padding:8px 4px;white-space:nowrap;line-height:1.5}
+.preview .rightHeader nav button[aria-pressed=true],.agentDetail nav button[aria-pressed=true]{color:var(--accent);border-bottom-color:currentColor;font-weight:600}
+.preview .rightHeader nav button{height:100%}
+.previewAddress{padding:8px 14px;border-bottom:1px solid var(--edge)}
+.previewAddress input,.agentPicker select{width:100%;min-width:0;border:1px solid var(--edge);border-radius:7px;background:var(--surface);color:var(--ink);padding:5px 9px;font:inherit;font-size:13px}
+.agentPicker{display:flex;align-items:center;gap:10px;padding:10px 16px 0;background:var(--surface)}
+.agentPicker button{margin-left:auto;white-space:nowrap;font-size:12px;color:var(--muted);background:none;border:0}
+.agentEmpty{margin:auto;padding:24px;color:var(--muted)}
+.agentDetail{background:var(--surface);color:var(--ink);overflow:auto;overflow-wrap:anywhere;flex:1;min-height:0;padding:14px clamp(16px,1.5vw,26px) 32px;line-height:1.75}
+.agentDetail>header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.agentDetail>header h2{font-size:18px;line-height:1.5;margin:0 0 4px;white-space:pre-wrap}
+.agentDetail>small{font-size:12px}
+.agentDetail nav{display:flex;gap:12px;overflow-x:auto;border-bottom:1px solid var(--edge);margin:10px 0 16px}
+.agentDetail nav button{font-size:13px}
+.agentDetail>p:first-of-type{font-size:13px;color:var(--muted)}
+.agentDetail .markdown{font-size:15px;line-height:1.8;user-select:text}
+.agentDetail .markdown :is(h1,h2,h3,h4){font-size:16px;line-height:1.5;margin:1.25em 0 .55em}
+.agentDetail .markdown table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;font-size:14px}
+.agentDetail .markdown :is(td,th){border:1px solid var(--edge);padding:7px 10px;min-width:6em;vertical-align:top}
+.agentDetail .markdown th{background:var(--wash);text-align:left}
+.agentCardBody .markdown{max-height:16em;overflow:auto}
+
+/* Keep the editing surface distinct from the quieter navigation and reading areas. */
+:root{--panel-line:color-mix(in srgb,var(--edge) 68%,var(--field))}
+.bar .iconTool[aria-expanded=true],.providerSettings .settingsSidebar button[aria-current=true]{background:var(--accent-fill);color:var(--accent)}
+.workspaceLayout :is(.chat,.preview)>.panehead{border-color:var(--panel-line);background:var(--field)}
+.workspaceLayout .panehead>svg{color:var(--muted)}
+.preview .panehead input{padding-inline:9px;background:var(--surface);border-color:var(--panel-line)}
+.preview .panehead input:focus{background:var(--field);border-color:var(--accent);outline:none}
+.previewPanel:has(.previewHint){background:color-mix(in srgb,var(--field) 58%,var(--wash))}
+.preview .previewHint{flex-direction:column;text-align:center;text-wrap:balance;font-size:13px;gap:12px;max-width:24em}
+.previewHint svg{width:28px;height:28px;stroke-width:1.4;color:var(--muted)}
+.messages:has(.taskStart){display:grid;align-items:center}
+.taskStart{text-align:center;padding-block:12px}
+.taskStart h2{margin:0 0 16px;font-size:19px;font-weight:600;line-height:1.5}
+.taskStart>div{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+.taskStart button{min-height:32px;padding:4px 9px;gap:6px;border:1px solid var(--edge);background:var(--surface);font-size:13px}
+.taskStart button:is(:hover,:focus-visible){background:var(--accent-fill);border-color:var(--accent)}
+.taskStart button :is(svg,span){width:15px;height:15px;line-height:15px;color:var(--accent)}
+.taskStart button span{font-size:16px;font-weight:600}
+.workspaceLayout aside .taskTools button{height:32px;border-radius:6px}
+.workspaceLayout aside .taskTools button:last-child{width:32px}
+.workspaceLayout aside .tasklist>div{min-height:32px;border-radius:6px}
+.workspaceLayout aside .tasklist .taskName{min-height:32px;padding-block:4px}
+.workspaceLayout aside .tasklist>.selected{background:color-mix(in srgb,var(--accent-fill) 82%,var(--wash))}
+.chat .panehead .taskMenu{border-radius:6px}
+.chat .panehead .taskMenu:hover{background:var(--hover)}
+.messageContent>.reply{margin-block:18px 22px}
+.messageContent>.user{padding:8px 12px;background:color-mix(in srgb,var(--wash) 70%,var(--field));border-color:var(--panel-line)}
+.workspaceLayout .composer{border-color:var(--edge);box-shadow:0 2px 6px #211a1008}
+.composer>textarea{caret-color:var(--accent)}
+.composer :is(.quickMenu button,.demoMode button){font-size:13px}
+.quickMenu button{min-height:30px;padding-inline:8px}
+.providerSettings .settingsHead h2,.taskDialog h2,.documentIteration h2,.providerSettings h3{font-family:inherit;font-weight:600;font-size:17px;line-height:1.45;letter-spacing:0}
+.providerSettings h3{margin-bottom:12px}
+.providerSettings .preferenceRow{padding-block:10px;gap:8px 16px}
+.providerSettings .preferenceRow label{font-weight:500}
+.providerSettings :is(input:not([type=checkbox]),select,textarea){padding-block:6px;font-size:13px}
+:is(button,a,input,select,summary,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:520px){
+  .workspaceLayout.compact{padding:2px 6px 6px}
+  .workspaceLayout.compact .composer{margin-bottom:9px;width:calc(100% - 18px)}
+  .taskStart button{min-height:36px;padding-inline:6px;gap:4px}
+  .taskStart h2{font-size:17px}
+}
+.settingsGeneral>fieldset{margin-top:14px;flex:none}
+.settingsGeneral>fieldset legend{font-weight:600;font-size:14px}
+.settingsGeneral>fieldset>button{align-self:flex-start;font-size:13px;padding-inline:10px}

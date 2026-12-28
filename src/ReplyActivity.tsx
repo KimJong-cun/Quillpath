@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 import type {Message} from './desktopStorage'
-import {attemptLabels,toolExecutionLabels,type ExecutionAttempt} from './execution'
-import {labels} from './toolAccess'
+import {reviewFailure,type ReviewIssue,attemptLabels,toolExecutionLabels,type ExecutionAttempt} from './execution'
+import {executionLabels as labels} from './toolAccess'
 
 const calendar = new Intl.DateTimeFormat('zh-CN', {dateStyle:'medium', timeStyle:'medium'})
 
@@ -60,6 +60,8 @@ const subjects = new Map<string,string>([
 function progressLabel(text:string) {
   if (text.length>180) return text
   const key=text.trim().toLowerCase().replace(/[.…]+$/, '').trimEnd().replace(/\s+/g,' ')
+  const graph=key.match(/^planning (\d+) graph nodes?$/)
+  if(graph)return `规划 ${graph[1]} 个科研节点`
   const exact=progressLabels.get(key)
   if (exact) return exact
   const range=key.match(/^replacing paragraphs (\d+\s*[-–—]\s*\d+)$/)
@@ -257,7 +259,8 @@ function TokenUsage({attempt,fields}:{attempt:ExecutionAttempt,fields:ActivityFi
 type AgentRow=NonNullable<ExecutionAttempt['agents']>[number]
 type Inspect=(agent:AgentRow)=>void
 const agentLabels={waiting:'等待中',running:'执行中',completed:'已完成',failed:'失败',cancelled:'已取消'}
-function AgentTree({agents,parent,stop,inspect}:{agents?:AgentRow[],parent?:string,stop?:(id:string)=>void,inspect?:Inspect}){
+type PreviewRenderer=(text:string)=>React.ReactNode
+function AgentTree({agents,parent,stop,inspect,renderPreview}:{renderPreview?:PreviewRenderer,agents?:AgentRow[],parent?:string,stop?:(id:string)=>void,inspect?:Inspect}){
   const items=agents?.filter(a=>a.parentId===parent)
   if(!items?.length)return null
   return <div className="agentTree agentCards">{items.map(agent=>{
@@ -273,30 +276,29 @@ function AgentTree({agents,parent,stop,inspect}:{agents?:AgentRow[],parent?:stri
       <div className="agentCardBody">
         <div>{agent.task}</div>
         <div className="agentCardMeta">{agent.model} · {agent.tokens} Tokens{agent.outputs.length>0&&` · ${agent.outputs.length} 个副本`}</div>
-        <AgentPlan agent={agent}/>
+        <AgentPlan agent={agent}>{agent.preview&&renderPreview?.(agent.preview)}</AgentPlan>
         <div className="agentCardActions">
           {inspect&&<button type="button" onClick={()=>inspect(agent)}>查看详情</button>}
           {active&&stop&&<button type="button" onClick={()=>stop(agent.id)}>停止子任务</button>}
         </div>
-        <AgentTree agents={agents} parent={agent.id} stop={stop} inspect={inspect}/>
+        <AgentTree agents={agents} parent={agent.id} stop={stop} inspect={inspect} renderPreview={renderPreview}/>
       </div>
     </details>
   })}</div>
 }
-function AgentPlan({agent}:{agent:AgentRow}){
-  return <>{agent.stage&&<p>{agent.stage}</p>}{agent.preview&&<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{agent.preview}</p>}{agent.plan.map((item,i)=><div key={i}>
+function AgentPlan({agent,children}:{agent:AgentRow,children?:React.ReactNode}){
+  return <>{agent.stage&&agent.stage!==agentLabels[agent.status]&&<p>{agent.stage}</p>}{children}{agent.plan.map((item,i)=><div key={i}>
     {({pending:'待办',in_progress:'进行中',completed:'已完成'})[item.status]} · {item.step}
   </div>)}</>
 }
-export function AgentDetail({agent}:{agent:AgentRow}){
+export function AgentDetail({agent,children}:{agent:AgentRow,children?:React.ReactNode}){
   const [view,setView]=useState('概览')
   return <section className="agentDetail" aria-label="子任务详情">
-    <small>{agentLabels[agent.status]} · {calendar.format(agent.startedAt)}</small>
-    <h2>{agent.task}</h2>
+    <header><h2>{agent.task}</h2><span className={'agentCardState '+agent.status}>{agentLabels[agent.status]}</span></header>
+    <small>{[agent.model,calendar.format(agent.startedAt),agent.tokens>0?agent.tokens.toLocaleString()+' tokens':null].filter(Boolean).join(' · ')}</small>
     <nav>{['概览','上下文','执行记录','成果'].map(name=><button key={name} aria-pressed={name===view} onClick={()=>setView(name)}>{name}</button>)}</nav>
     {view==='概览'&&<>
-      <p>{agent.model||'模型未记录'} · {agent.tokens} Tokens</p>
-      <AgentPlan agent={agent}/>
+      <AgentPlan agent={agent}>{children}</AgentPlan>
     </>}
     {view==='上下文'&&<><strong>委派要求</strong><p>{agent.task}</p><p>当前记录不包含继承的消息、技能和记忆，无法确认实际加载范围。</p></>}
     {view==='执行记录'&&(agent.tools.length?<ul className="executionTools">{agent.tools.map(tool=><ToolRow tool={tool} key={tool.id}/>)}</ul>:'暂无工具调用记录')}
@@ -304,10 +306,12 @@ export function AgentDetail({agent}:{agent:AgentRow}){
   </section>
 }
 
-export function ReplyActivity({message,inspect,activeStep,stop,fields=defaults}:{message:Message,inspect?:Inspect,activeStep?:string,stop?:(id:string)=>void,fields?:ActivityField[]}) {
+export function ReplyActivity({message,renderPreview,showFailure,inspect,activeStep,stop,fields=defaults}:{message:Message,renderPreview?:PreviewRenderer,showFailure?:(issue:ReviewIssue)=>void,inspect?:Inspect,activeStep?:string,stop?:(id:string)=>void,fields?:ActivityField[]}) {
   const attempts=message.executions??[]
   const current=attempts.at(-1)
   if(!current&&!message.stages?.length&&!message.reasoning)return null
+  const stage=message.working&&current?liveStatus(current,activeStep):current?.stage??message.notice??message.stages?.at(-1)
+  const issue=!message.working&&reviewFailure(stage)
   const tools=current?.tools??[]
   const failed=tools.filter(t=>t.status==='failed').length
   const other=tools.filter(t=>t.status==='rejected'||t.status==='interrupted').length
@@ -315,7 +319,7 @@ export function ReplyActivity({message,inspect,activeStep,stop,fields=defaults}:
   return <><details open={fields.includes('expanded')} className="replyActivity" data-working={message.working}>
     <summary title={current?'开始于 '+calendar.format(current.startedAt):undefined}>
       <span className="executionLabel">任务过程</span>
-      <span><span role="status">{message.working&&current?liveStatus(current,activeStep):current?.stage??message.notice??message.stages?.at(-1)}</span>
+      <span><span role="status">{issue?issue.title:stage}</span>
         {current&&<>{fields.includes('elapsed')&&<Elapsed attempt={current}/>}<TokenUsage attempt={current} fields={fields}/></>}
         {fields.includes('tools')&&!!tools.length&&<> · {tools.length} 项操作</>}
         {!!current?.agents?.length&&<> · {current.agents.length} 个子任务</>}
@@ -330,12 +334,13 @@ export function ReplyActivity({message,inspect,activeStep,stop,fields=defaults}:
       </div>}
       {attempts.slice(0,-1).map((attempt,index)=><details className="executionPrevious" key={index}>
         <summary>第 {index+1} 次 · {attemptLabels[attempt.status]}<TokenUsage attempt={attempt} fields={fields}/></summary>
-        <div className="executionPreviousBody">{attempt.stage}<Timeline attempt={attempt}/><AgentTree agents={attempt.agents} inspect={inspect}/></div>
+        <div className="executionPreviousBody">{attempt.stage}<Timeline attempt={attempt}/><AgentTree agents={attempt.agents} inspect={inspect} renderPreview={renderPreview}/></div>
       </details>)}
       {current?<>{attempts.length>1&&<small>第 {attempts.length} 次</small>}<Timeline attempt={current}/></>:message.stages&&<ol className="executionLegacy">
         {message.stages.map((entry,i)=><li key={i}>{entry}</li>)}
       </ol>}
     </div>:<div className="executionHistory">{current&&<>开始于 {calendar.format(current.startedAt)}</>}</div>}
   </details>
-  <AgentTree agents={current?.agents} stop={stop} inspect={inspect}/></>
+  {issue&&<button className="reviewReasonLink" onClick={()=>showFailure?.(issue)}>查看未通过原因</button>}
+  <AgentTree agents={current?.agents} stop={stop} inspect={inspect} renderPreview={renderPreview}/></>
 }

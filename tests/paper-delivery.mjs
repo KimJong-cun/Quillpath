@@ -23,7 +23,7 @@ try{
   await page.locator('.projectDialog select').selectOption('ei')
   await page.getByRole('button',{name:'保存工作空间'}).click()
   await page.getByRole('button',{name:'新建任务'}).click()
-  await page.getByLabel('权限模式').selectOption('全部同意')
+  await expect(page.getByLabel('权限模式')).toHaveCount(0)
   const send=page.getByRole('button',{name:'发送',exact:true})
 
   await mkdir(join(dir,'甲'))
@@ -89,8 +89,7 @@ try{
   assert.equal(reviews,2)
   await expect(page.locator('.reply').last()).toContainText('第 2 行第 2 列')
   await expect(page.locator('.reply').last()).toContainText('99不成立')
-  await expect(review).toContainText('论文-初稿.md')
-  await review.getByRole('button',{name:'保留',exact:true}).click()
+  await expect.poll(()=>readFile(join(dir,'交付文档','论文-初稿.md'),'utf8').catch(()=>'' )).toContain('结果为 15')
   await expect(review).toHaveCount(0)
   const text=await readFile(join(dir,'交付文档','论文-初稿.md'),'utf8')
   assert.match(text,/结果为 15/)
@@ -106,6 +105,7 @@ try{
   await send.waitFor({timeout:30000})
     await page.getByRole('button',{name:'确认方案并执行'}).click()
     await send.waitFor({timeout:30000})
+  await page.locator('.composerChanges > summary').click()
   await expect(review).toContainText('论文-初稿.md')
   await writeFile(join(dir,'甲','论文.md'),'用户最新修改')
   await review.getByRole('button',{name:'保留',exact:true}).click()
@@ -116,7 +116,7 @@ try{
   const beforeFailure=reviews
   alwaysFail=true
   await run()
-  assert.equal(reviews,beforeFailure+3)
+  assert.equal(reviews,beforeFailure+2)
   await expect(review).toHaveCount(0)
   await expect(page.locator('.reply').last()).toContainText('未通过')
   console.log('PASS selected manuscript, wrong value rejected, independent revision, acceptance and retry cap')

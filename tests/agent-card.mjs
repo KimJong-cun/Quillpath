@@ -18,7 +18,7 @@ try{
       const step=++n
       if(step===2||step===3)return new Response(new ReadableStream({start(controller){
         const send=content=>controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n'))
-        send(step===2?'子任务首段':'主任务首段')
+        send(step===2?'子任务首段\n\n### 预定控制变量\n\n|控制项|定义|\n|---|---|\n|投资强度|固定资产|\n\n**样本**':'主任务首段')
         window[step===2?'finishChild':'finishRoot']=()=>{
           send('继续输出')
           controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
@@ -41,13 +41,22 @@ try{
   const panel=page.locator('.agentDetail')
   await expect(panel).toContainText('实验设计')
   await expect(panel).toContainText('子任务首段')
+  await expect(panel.getByRole('heading',{name:'预定控制变量'})).toBeVisible()
+  await expect(panel.getByRole('cell',{name:'固定资产'})).toBeVisible()
+  await expect(panel.locator('strong').filter({hasText:'样本'})).toBeVisible()
+  const tabs=page.getByRole('navigation',{name:'右栏视图'})
+  await tabs.getByText('预览',{exact:true}).click()
+  await expect(page.getByLabel('网页地址')).toBeVisible()
+  await tabs.getByText('子任务',{exact:true}).click()
+  await expect(panel.getByRole('table')).toBeVisible()
   await page.evaluate(()=>window.finishChild())
   await expect(page.getByText('主任务首段',{exact:true})).toBeVisible()
   await page.evaluate(()=>window.finishRoot())
   await expect(page.getByText('主任务首段继续输出',{exact:true})).toBeVisible()
   await expect(panel).toContainText('已完成')
+  await expect(panel.getByRole('table')).toBeVisible()
   for(const name of ['上下文','执行记录','成果','概览'])await panel.getByRole('button',{name,exact:true}).click()
-  await page.getByLabel('关闭子任务详情').click()
+  await tabs.getByText('预览',{exact:true}).click()
   await expect(panel).toHaveCount(0)
   await expect(card).not.toContainText('正在执行')
   await expect(card).not.toContainText('已验收')
@@ -58,7 +67,8 @@ try{
     await expect(panel).toBeVisible()
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
     if(process.env.CARD_PREVIEW)await page.screenshot({path:`.math-review/detail-${theme}.png`})
-    await page.getByLabel('关闭子任务详情').click()
+    if(await page.getByLabel('关闭子任务详情').isVisible())await page.getByLabel('关闭子任务详情').click()
+    else await tabs.getByText('预览',{exact:true}).click()
   }
   console.log('PASS agent card and detail')
 }finally{await browser.close();server.httpServer.close()}

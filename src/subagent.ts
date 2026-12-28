@@ -6,7 +6,8 @@ const text=z.string().trim().min(1).max(8000)
 const target=z.string().min(1)
 const schemas={
   spawn_agent:z.strictObject({
-    task:text,role:z.enum(['default','research','reviewer','data','experiment_designer']).optional(),
+    task:text,role:z.enum(['research','experiment','reviewer']).optional(),
+    skill:z.enum(['design','data']).optional(),
     prompt:text.optional(),model:target.optional(),
     execution:z.enum(['sync','async']).optional(),
     context:z.enum(['none','summary','full']).optional(),
@@ -21,7 +22,7 @@ const schemas={
 }
 type Name=keyof typeof schemas
 const descriptions:Record<Name,string>={
-  spawn_agent:'委派独立任务。同一回复仅一个子任务执行，其余按顺序排队。默认异步返回 id，research、data、experiment_designer 默认同步返回结果。设计实验、消融、对照或稳健性检验用 experiment_designer，说明研究主张、领域、篇幅、数据和资源限制。核验真实地点或环境、整理数据或按用户要求制作可复现的占位测试数据时用 role=data，传入研究范围、时段、来源和用途。默认不继承对话，summary 传摘要，full 复制有效历史。独立评审必须新建 reviewer，仅通过 task 和 prompt 提供原始材料与标准，强制忽略历史和摘要，结束后不可续用。prompt 补充角色要求，model 仅限当前供应商已配置模型。',
+  spawn_agent:'委派独立任务。同一回复仅一个子任务执行，其余按顺序排队。research 负责文献、设计、撰写和排版，实验设计指定 skill=design；experiment 负责数据、编程、统计和制图，采集核验指定 skill=data。明确来源、用途、交付和授权。两者默认同步，省略角色默认异步。默认不继承对话，summary 传摘要，full 复制有效历史。独立评审必须新建 reviewer，仅通过 task 和 prompt 提供原始材料与标准，强制忽略历史和摘要，结束后不可续用。prompt 补充角色要求，model 仅限当前供应商已配置模型。',
   continue_agent:'同步继续已领取结果且 ready=true 的实例。message 只填新增要求，沿用原上下文，不能用于独立评审。',
   close_agent:'关闭指定实例并释放临时上下文，执行中或排队中的任务将被取消。保留成果记录。',
   cancel_agent:'停止执行中或排队中的子任务',
@@ -180,7 +181,7 @@ export class Subagents{
       job.state.stage=job.status==='cancelled'?'已取消':job.result.slice(0,200)
     }finally{
       if(!job.ready)this.release(job)
-      job.state.preview=undefined
+      if(job.status!=='completed')job.state.preview=undefined
       job.state.finishedAt=Date.now()
       job.notify()
     }
@@ -198,7 +199,15 @@ export class Subagents{
     this.signal.throwIfAborted()
     if(this.standby.blocked&&(name==='spawn_agent'||name==='continue_agent'))throw this.standby.blocked
     if(name==='spawn_agent'){
-      const args=schemas.spawn_agent.parse(input)
+      // Normalize legacy calls before validation; never expose retired roles to models.
+      const raw=input as Record<string,unknown>|null
+      const legacy=raw?.role
+      const args=schemas.spawn_agent.parse(legacy==='data'?{...raw,role:'experiment',skill:'data'}:
+        legacy==='experiment_designer'?{...raw,role:'research',skill:'design'}:
+        legacy==='default'?{...raw,role:'experiment',execution:raw?.execution??'async'}:input)
+      const required=args.skill==='design'?'research':args.skill==='data'?'experiment':undefined
+      if(required&&args.role&&required!==args.role)throw Error('任务技能与角色不匹配')
+      args.role??=required
       // Enforce isolation before the snapshot callback can resolve fallback summaries.
       if(args.role==='reviewer'){
         args.context='none'
@@ -216,8 +225,8 @@ export class Subagents{
       }}
       const signal=AbortSignal.any([this.signal,controller.signal])
       const state:AgentState={id,run:budget?.run??id,depth:1,task:args.task,
-        role:args.role??'default',stage:'排队中',status:'waiting',startedAt:Date.now(),tokens:0,plan:[],tools:[],outputs:[]}
-      const job:Job={...args,id,ready:false,snapshot:this.snapshot(args),status:'waiting',inbox:[],received:false,done:Promise.resolve(),
+        role:args.role??'experiment',stage:'排队中',status:'waiting',startedAt:Date.now(),tokens:0,plan:[],tools:[],outputs:[]}
+      const job:Job={...args,role:args.role??'experiment',id,ready:false,snapshot:this.snapshot(args),status:'waiting',inbox:[],received:false,done:Promise.resolve(),
         state,control,signal,notify:()=>{
           state.status=job.status
           state.plan=control.flow.plan
@@ -227,7 +236,7 @@ export class Subagents{
       this.jobs.set(id,job)
       job.notify()
       job.done=this.execute(job)
-      if((args.execution??(args.role==='research'||args.role==='data'||args.role==='experiment_designer'?'sync':'async'))==='sync')return this.receive(job)
+      if((args.execution??(args.role==='research'||args.role==='experiment'?'sync':'async'))==='sync')return this.receive(job)
       return info(job)
     }
     const args=schemas[name].parse(input)

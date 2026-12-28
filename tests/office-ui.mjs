@@ -116,6 +116,7 @@ try {
   }
   await expect(approval).toContainText(output, {timeout: 95_000})
   await button('允许这一次').click()
+  await page.locator('.composerChanges > summary').click({timeout:30000})
   await expect(review.getByRole('button', {name: deliveryPath})).toBeVisible({timeout: 30_000})
   const deliveryLink = page.getByRole('link', {name: '交付演示', exact: true})
   await expect(deliveryLink).toHaveCount(0)

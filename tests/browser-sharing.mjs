@@ -52,6 +52,14 @@ const server = createServer(async (request, response) => {
     const latest = messages.at(-1)
     requests.push({latest, tools:tools.map(tool => tool.function.name)})
     let next
+    if(latest.content==='切换共享页'){
+      await switchPage.promise
+      next=call('browser_read')
+    }
+    if(latest.content==='切换联网方式'){
+      await switchMode.promise
+      next=call('provider_search',{query:'旧请求'})
+    }
     if (['搜索公开资料','搜索后跳转','搜索时关闭预览','搜索加载失败','不支持搜索'].includes(latest.content)) {
       const name = tools.find(tool => ['browser_search','provider_search'].includes(tool.function.name)).function.name
       next = call(name, {query:latest.content === '搜索公开资料' ? '公开资料 & 中文' : latest.content})
@@ -79,6 +87,8 @@ const server = createServer(async (request, response) => {
   }
 })
 
+const switchMode = Promise.withResolvers()
+const switchPage = Promise.withResolvers()
 let app
 try {
   await once(server.listen(0, '127.0.0.1'), 'listening')
@@ -221,8 +231,17 @@ try {
   await page.reload()
   await preferences()
   await expect(page.getByLabel('联网方式')).toHaveValue('provider')
+  await button('关闭设置').click()
+  await send('切换联网方式')
+  await expect.poll(()=>requests.at(-1).latest.content).toBe('切换联网方式')
+  await preferences()
   await page.getByLabel('联网方式').selectOption('browser')
   await button('关闭设置').click()
+  switchMode.resolve()
+  await prepared()
+  assert.match(requests.at(-1).latest.content,/联网方式已切换/)
+  assert.ok(requests.at(-1).tools.includes('browser_search'))
+  assert.ok(!requests.at(-1).tools.includes('provider_search'))
   await expect(mode).toHaveCount(0)
   await open(origin+'/form')
   await expect(zoom).toHaveValue('auto')
@@ -271,14 +290,22 @@ try {
   assert.match(requests.at(-1).latest.content, /未授权/)
   await button('共享给 AI').click()
   const firstGuest = await guest().evaluate(view => view.getWebContentsId())
+  await send('切换共享页')
+  await expect.poll(()=>requests.at(-1).latest.content).toBe('切换共享页')
   await open(origin+'/another')
+  await button('共享给 AI').click()
+  switchPage.resolve()
+  await prepared()
+  assert.match(requests.at(-1).latest.content,/网页或共享权限已变化/)
   await selectTab(origin+'/form')
   await expect(button('共享给 AI')).toBeEnabled()
   assert.equal(await guest().evaluate(view => view.getWebContentsId()), firstGuest)
   assert.equal(await guest().evaluate(view => view.executeJavaScript("document.querySelector('output').textContent")), '同一个网页')
   await button('共享给 AI').click()
   await button('新建任务').click()
-  await expect(button('共享给 AI')).toBeEnabled()
+  await expect(guest()).toHaveCount(0)
+  await expect(button('停止共享')).toHaveCount(0)
+  await open(origin+'/form')
   await button('共享给 AI').click()
   await guest().evaluate(view => view.executeJavaScript("document.querySelector('a').click()"))
   await expect(page.locator('.webReader:not([hidden]) .webLocation')).toContainText('http://localhost:')

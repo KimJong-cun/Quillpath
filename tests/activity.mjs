@@ -62,6 +62,11 @@ assert.doesNotMatch(sample,/0\.0s/)
 assert.equal((sample.match(/class="executionReason"/g)||[]).length,2)
 console.log('mixed group, boundary, translations and compact duration passed')
 const {toolFailureReason}=mod.exports
+const graphFailure=render({executions:[{...a,tools:[{...tool('g'),name:'propose_research_graph',status:'failed',reason:toolFailureReason(Error('依赖不存在或形成循环'))}]}]})
+assert.match(graphFailure,/提交科研方案/)
+assert.match(graphFailure,/依赖不存在或形成循环/)
+assert.equal(toolFailureReason(Error('前置依赖不能来自后续阶段：private')),'前置依赖不能来自后续阶段')
+assert.equal(toolFailureReason(Error('当前网页已切换，请重新请求共享。')),'当前网页已切换，请重新请求共享。')
 const mixed=render({executions:[{...a,summaries:[{after:0,text:'**Locating files and sources****Rewriting the draft**'}],tools:[{...tool('p'),name:'provider_search',status:'failed',reason:'工具未能完成调用'}]}]})
 assert.match(mixed,/查找文件和资料/)
 assert.match(mixed,/改写草稿/)
@@ -103,3 +108,13 @@ assert.doesNotMatch(line([]),/用时|tokens|上传|下载|项操作|项失败/)
 assert.match(render({executions:[{...a,usage:{total:320,missing:1}}]}).replace(/<[^>]*>/g,''),/已知 320 tokens/)
 assert.match(render({executions:[{...a,usage:{total:12,input:12,output:0,missing:0}}]},['output']),/↓ 下载 0/)
 console.log('PASS independent fields')
+for(const title of ['实验预审未通过','阶段复核未通过']){
+  const reason='实际省数和年份尚未核验。'.repeat(60)
+  const issue=title+' · '+reason
+  const stage='科研主任务暂停 · '+issue
+  const summary=render({executions:[{...a,status:'failed',stage}]})
+  assert.ok(!summary.includes(reason),'任务过程不应挤入整段评审意见')
+  assert.ok(summary.includes(title)&&summary.includes('查看未通过原因'))
+  for(const value of [issue,stage])assert.deepEqual(mod.exports.reviewFailure(value),{title,reason})
+}
+assert.equal(mod.exports.reviewFailure('已手动暂停'),undefined)

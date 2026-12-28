@@ -1,5 +1,6 @@
+import {reviewFailure,type ReviewIssue} from './execution'
 import {useEffect,useRef,useState} from 'react'
-import {Plus,ChevronsDownUp,ChevronsUpDown,Pencil,ChevronDown,ChevronRight} from 'lucide-react'
+import {CircleAlert,X,Plus,ChevronsDownUp,ChevronsUpDown,Pencil,ChevronDown,ChevronRight} from 'lucide-react'
 import {templates,timeline,ownerLabel,proposeWorkflow,type Graph,type ResearchNode} from './researchGraph'
 import {promptFor,setPrompt,stages} from './researchPrompts'
 import type {ProjectConfig} from './workspaceFiles'
@@ -46,6 +47,19 @@ export function ProjectSettings({initial,copy,close,submit}:{initial:ProjectConf
   </dialog>
 }
 
+export function ReviewFailure({title,reason,close}:ReviewIssue & {close:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{dialog.current?.showModal()},[])
+  return <dialog ref={dialog} className="projectDialog reviewFailure" role="alertdialog"
+    aria-labelledby="reviewTitle" aria-describedby="reviewReason" onClose={close}>
+    <header><CircleAlert size={24} aria-hidden="true"/><h2 id="reviewTitle">{title}</h2>
+      <button aria-label="关闭" onClick={()=>dialog.current?.close()}><X size={20}/></button>
+    </header>
+    <p id="reviewReason" tabIndex={0}>{reason}</p>
+    <button className="confirmStudy" onClick={()=>dialog.current?.close()}>知道了</button>
+  </dialog>
+}
+
 function caption(title:string){
   if(Array.from(title).length<=12)return title
   // Existing projects may have sentence-length titles. Keep whole phrases, never join fragments.
@@ -55,8 +69,8 @@ function caption(title:string){
   return phrase||title
 }
 
-type Props={mode:'ei'|'journal',graph:Graph,busy:boolean,pause:()=>void,save:(g:Graph)=>Promise<void>,start:(group?:string)=>void,discuss:(s:string)=>void}
-export function ResearchGraph({mode,graph,busy,pause,save,start,discuss}:Props){
+type Props={showFailure:()=>void,mode:'ei'|'journal',graph:Graph,busy:boolean,pause:()=>void,save:(g:Graph)=>Promise<void>,start:(group?:string)=>void,discuss:(s:string)=>void}
+export function ResearchGraph({showFailure,mode,graph,busy,pause,save,start,discuss}:Props){
   const {categories}=templates[mode]
   const [view,select]=useState(0)
   const [peek,showPeek]=useState<string>()
@@ -129,7 +143,7 @@ export function ResearchGraph({mode,graph,busy,pause,save,start,discuss}:Props){
           {active&&graph.issue&&<p role="alert">{graph.issue}</p>}
           {!!n.depends.length&&<p>前置依赖：{n.depends.map(id=>nodes.find(p=>p.id===id)?.title??id).join('、')}</p>}
           {n.action&&'goal' in n.action&&n.action.goal!==n.title&&<p>{n.action.goal}</p>}
-          {n.action?.type==='experiment_design'&&<p>实验设计助手 · 独立预审</p>}
+          {n.action?.type==='experiment_design'&&<p>科研助手设计 · 独立预审</p>}
           {n.action?.type==='research'&&<p>检索：{n.action.query}</p>}
           {graph.preview?.id===n.id&&<details open><summary>研究设计稿</summary><pre>{graph.preview.text}</pre></details>}
           {n.output&&<details><summary>查看结果</summary><pre>{n.output}</pre></details>}
@@ -180,7 +194,7 @@ export function ResearchGraph({mode,graph,busy,pause,save,start,discuss}:Props){
       {!action.trim()&&<button type="button" disabled={!item.title.trim()} onClick={()=>{
         setPreset('');setAction(JSON.stringify({type:'experiment_design',goal:item.title.trim()},null,2))
         pick({...item,kind:'研究方案'})
-      }}>使用实验设计助手</button>}
+      }}>由科研助手设计实验</button>}
       <details open={action.includes('experiment_design')||undefined}><summary>高级执行参数</summary><label>执行参数（JSON，留空仅作说明）<textarea rows={4} value={action} onChange={e=>{setPreset('');setAction(e.target.value)}}/></label></details>
       <details><summary>证据关联</summary>{nodes.filter(n=>n.id!==item.id).map(n=><label key={n.id}>{n.title}
         <select value={item.links.find(l=>l.to===n.id)?.relation??''} onChange={e=>{
@@ -245,7 +259,7 @@ export function ResearchGraph({mode,graph,busy,pause,save,start,discuss}:Props){
     </div>
     <footer className="studyActions">
       {error&&!item&&<small role="alert">{error}</small>}
-      {status==='paused'&&<small>{graph.issue||'执行已暂停，已完成的节点会保留。'}{graph.group&&' · '+graph.group}</small>}
+      {status==='paused'&&reviewFailure(graph.issue)?<button className="reviewReasonLink" onClick={showFailure}>查看未通过原因</button>:status==='paused'&&<small>{graph.issue||'执行已暂停，已完成的节点会保留。'}{graph.group&&' · '+graph.group}</small>}
       {status==='paused'&&graph.group&&<button disabled={busy||!!item} onClick={()=>start()}>继续全部</button>}
       {status==='awaiting'?<>
         <button onClick={()=>select(2)}>查看成果</button>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {mkdtemp,rename,rm,cp,readFile} from 'node:fs/promises'
+import {mkdtemp,rename,rm,cp,readFile,readdir,mkdir,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'vite'
@@ -8,11 +8,17 @@ const root=await mkdtemp(join(tmpdir(),'ei6-'))
 const v=await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}})
 try {
   const a=join(root,'a'), b=join(root,'b')
-  await (await import('node:fs/promises')).mkdir(a)
+  await mkdir(a)
   assert.equal(await profile(a),null)
   await assert.rejects(readFile(join(a,'.eiagent/workspace.json')))
   const options={name:'测试',mode:'ei',token:'secret'}
   const p=await configure(a,options)
+  assert.deepEqual((await readdir(a)).sort(),['.eiagent','交付文档','参考资料'])
+  await mkdir(join(a,'实验数据'))
+  await writeFile(join(a,'实验数据/原始.csv'),'1')
+  await configure(a,options)
+  assert.equal(await readFile(join(a,'实验数据/原始.csv'),'utf8'),'1')
+  assert.deepEqual((await readdir(a)).sort(),['.eiagent','交付文档','参考资料','实验数据'])
   assert(!JSON.stringify(p).includes('secret'))
   await rename(a,b)
   assert.equal((await profile(b)).id,p.id)

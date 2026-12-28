@@ -86,7 +86,12 @@ try {
     await (await selection).setFiles({name, mimeType: 'application/octet-stream', buffer})
     await page.getByRole('button', {name: '查看工作稿'}).waitFor()
   }
+  async function expandChanges(){
+    const panel=page.locator('.composerChanges')
+    if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click()
+  }
   async function review(text, decision, word = false) {
+    await expandChanges()
     const changes = page.getByRole('region', {name: '待审文件改动'})
     await expect(changes.getByRole('button', {name: '保留', exact: true}).first()).toBeVisible()
     await expect(changes.getByRole('button', {name: '撤销', exact: true}).first()).toBeVisible()
@@ -222,6 +227,7 @@ try {
   await expect(iteration.getByRole('region',{name:'AI 改良稿',exact:true})).toContainText('拟修改')
   await iteration.getByRole('button',{name:'关闭文档迭代'}).click()
   const composerChanges = page.getByRole('region', {name: '待审文件改动'})
+  await expandChanges()
   await composerChanges.getByRole('button', {name:'撤销', exact:true}).click()
   await expect(composerChanges).toHaveCount(0)
   await expect(page.getByRole('button', {name:'查看已放弃的建议稿'})).toBeVisible()
@@ -233,6 +239,7 @@ try {
   await importTemplate('结构.md', Buffer.from('# 模板标题\n\n## 摘要\n'))
   assert.match(await run('read_document', {}), /## 摘要/)
   assert.match(await run('write_document', {text: '# 模板标题\n\n## 摘要\n中文摘要\n'}), /待审阅/)
+  await expandChanges()
   await composerChanges.getByRole('button', {name:'保留', exact:true}).click()
   await expect(composerChanges).toHaveCount(0)
   assert.equal((await download()).bytes.toString(), '# 模板标题\n\n## 摘要\n中文摘要\n')
@@ -539,6 +546,7 @@ try {
   const batchA = reviewButton(batchReply).filter({hasText: '论文.docx'})
   const batchB = reviewButton(batchReply).filter({hasText: '补充.docx'})
   await expect(reviewButton(batchReply)).toHaveCount(2)
+  await expandChanges()
   await expect(composerChanges.getByRole('listitem')).toHaveCount(2)
   await composerChanges.getByRole('button', {name:'补充.docx', exact:true}).click()
   const batchFrame = iteration.frameLocator('iframe[title="docx-diff Word 审阅"]')

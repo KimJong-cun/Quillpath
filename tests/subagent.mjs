@@ -6,6 +6,13 @@ try{
   globalThis.sessionStorage={getItem:()=> 'mock'}
   const {requestReply}=await vite.ssrLoadModule('/src/Providers.tsx')
   const {Flow}=await vite.ssrLoadModule('/src/flow.ts')
+  const {agentTools}=await vite.ssrLoadModule('/src/subagent.ts')
+  const spawnSchema=agentTools.find(t=>t.function.name==='spawn_agent').function.parameters
+  assert.deepEqual(spawnSchema.properties.role.enum,['research','experiment','reviewer'])
+  const {ownerLabel}=await vite.ssrLoadModule('/src/researchGraph.ts')
+  for(const [type,kind,expected] of [['work','排版与交付','research'],['work','实验与图表','experiment'],['data','研究方案','experiment'],['experiment_design','研究方案','research · reviewer']]){
+    assert.equal(ownerLabel({kind,action:{type}}),expected)
+  }
   const call=(name,args)=>({id:crypto.randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}})
   const reply=message=>Response.json({choices:[{message}]})
   let step=0
@@ -271,8 +278,77 @@ try{
     assert.equal(blocked.nodes[0].output,undefined)
     assert.equal(responses.length,0)
   }
+  const blockedData=JSON.stringify({decision:'BLOCKED',reason:'缺省年覆盖依据',publicQueries:['省级年鉴 覆盖年份','省级年鉴 覆盖年份']})
+  const newDesign=()=>({...revise([
+    {id:'design',kind:'研究方案',title:'统计实验设计',action:{type:'experiment_design',goal:'检验省年数据'}},
+    {id:'check',kind:'研究方案',title:'数据可行性复核',depends:['design'],action:{type:'review',goal:'核验可行性'}},
+    {id:'data',kind:'实验与图表',title:'正式数据',depends:['check'],action:{type:'data',goal:'核验公开省级年鉴覆盖年份'}}
+  ]),status:'confirmed',group:'研究方案'})
+  const originalFetch=globalThis.fetch
+  const searches=[]
+  globalThis.fetch=async(url,init)=>{
+    if(!String(url).startsWith('https://mcp.exa.ai/'))return originalFetch(url,init)
+    searches.push(JSON.parse(init.body).params.arguments.query)
+    return Response.json({id:1,result:{content:[{type:'text',text:'https://example.org/yearbook 年鉴目录覆盖2012至2022年'}]}})
+  }
+  const rights={mode:'只读',allowed:['provider_search']}
+  const correctedRun=graph=>requestReply(profile,[],AbortSignal.timeout(3000),()=>{},()=>rights,async()=>false,()=>{},undefined,
+    {flow:new Flow(),onUsage:()=>{},research:{mode:'ei',graph,execute:true,save:async()=>{}}})
+  const corrected=newDesign()
+  responses=[plan,blockedData,'按已查目录限定候选年份，待正式核验',pass,JSON.stringify({accepted:true,reason:'可执行'})]
+  const startCorrection=designRequests.length
+  await correctedRun(corrected)
+  assert.deepEqual(searches,['省级年鉴 覆盖年份'])
+  for(const request of designRequests.slice(startCorrection+2,startCorrection+4))assert.match(JSON.stringify(request.messages),/年鉴目录覆盖2012至2022年/)
+  assert.match(corrected.nodes[0].output,/按已查目录/)
+  assert.equal(corrected.nodes[2].output,undefined)
+  assert.equal(corrected.status,'draft')
+  responses=[plan,blockedData,plan,blockedData]
+  const stuck=newDesign()
+  await assert.rejects(correctedRun(stuck),/缺省年覆盖依据/)
+  assert.equal(searches.length,2)
+  assert.equal(stuck.status,'paused')
+  assert.ok(stuck.nodes.every(n=>n.output===undefined))
+  responses=[plan,blockedData]
+  await assert.rejects(correctedRun(designGraph()),/缺省年覆盖依据/)
+  assert.equal(searches.length,2)
+  responses=[plan,JSON.stringify({decision:'BLOCKED',reason:'需授权',publicQueries:['不相关的资料']})]
+  await assert.rejects(correctedRun(newDesign()),/需授权/)
+  assert.equal(searches.length,2)
+  rights.allowed=['browser_search']
+  rights.openSearch=async query=>{
+    assert.equal(query,'省级年鉴 覆盖年份')
+    rights.allowed.push('browser_read')
+    rights.browser={shared:true,run:async()=>({url:'https://example.org',text:'公开年鉴目录'})}
+    return true
+  }
+  responses=[plan,blockedData,plan,pass,JSON.stringify({accepted:true,reason:'设计可行'})]
+  await correctedRun(newDesign())
+  assert.match(JSON.stringify(designRequests.at(-2).messages),/公开年鉴目录/)
+  rights.openSearch=async()=>{throw new DOMException('停止','AbortError')}
+  responses=[plan,blockedData]
+  const stopped=newDesign()
+  await assert.rejects(correctedRun(stopped),{name:'AbortError'})
+  assert.equal(stopped.issue,'已手动暂停')
+  assert.equal(searches.length,2)
+  console.log('PASS bounded public evidence correction, independent review, scope and cancellation')
+  // Reproduce r3: the approved scope contains an en dash and a non-contiguous phrase.
+  const panel=newDesign()
+  panel.nodes[2].action.goal='核验中国大陆31省候选2011—2023年国家统计局、省级统计年鉴及公开透明数字经济指标的真实数据。整理GDP、人口、价格。'
+  panel.records=[{id:'design',title:'统计实验设计',state:'暂停',at:1,detail:'实验预审未通过 · 缺少数据。未获得可核验的公开资料。'}]
+  rights.allowed=['provider_search']
+  const before=designRequests.length
+  responses=[plan,JSON.stringify({decision:'BLOCKED',reason:'还缺原表',publicQueries:['2011—2023 省级数字经济指标']}),plan,JSON.stringify({decision:'BLOCKED',reason:'还缺原表'})]
+  await assert.rejects(correctedRun(panel),/还缺原表/)
+  assert.equal(searches.length,4)
+  assert.ok(searches.slice(-2).some(q=>q.includes('数字经济')))
+  assert.ok(searches.slice(-2).some(q=>q.includes('stats.gov.cn')))
+  for(const req of designRequests.slice(before))assert.match(JSON.stringify(req.messages),/年鉴目录覆盖2012至2022年/)
+  assert.equal(panel.nodes[2].output,undefined)
+  console.log('PASS previously blocked design receives public sources before drafting and review')
+  globalThis.fetch=originalFetch
   const oldWindow=globalThis.window
-  const state={role:'data',outputs:[]}
+  const state={role:'experiment',outputs:[]}
   globalThis.window={eiagentDesktop:{workspace:{agent:async(_,op,args)=>({...args,copy:'copy/'+args.path})}}}
   try{
     const workspace={desktopId:'sample'}
@@ -307,7 +383,7 @@ try{
   const [isolated,summary,full]=children
   assert.equal(isolated.model,'other')
   assert.equal(summary.model,'test')
-  assert(isolated.tools.some(t=>t.function.name==='write_document'))
+  assert(!isolated.tools.some(t=>t.function.name==='write_document'))
   assert.match(JSON.stringify(isolated.messages),/role-marker/)
   assert.match(JSON.stringify(isolated.messages),/评审/)
   assert.doesNotMatch(JSON.stringify(isolated.messages),/history-marker|summary-marker/)

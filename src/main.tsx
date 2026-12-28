@@ -1,8 +1,8 @@
 import {Updates} from './Updates'
 import {RunMonitor,QuickMenu} from './WorkbenchControls'
 import {TaskResults} from './TaskResults'
-import {ResearchGraph,ProjectSettings,modes as projectModes} from './StudyPanel'
-import {restoreGraph,revise,type Graph} from './researchGraph'
+import {ResearchGraph,ReviewFailure,ProjectSettings,modes as projectModes} from './StudyPanel'
+import {restoreGraph,reviewLimit,revise,type Graph} from './researchGraph'
 import {checkInputs} from './paper'
 import type {AgentControl,AgentState,Artifact} from './subagent'
 import {Flow} from './flow'
@@ -13,7 +13,7 @@ import {isBrowserTool,type BrowserPage} from './browserTools'
 import {CopyReply,ReplyMarkdown as MarkdownReply} from './ReplyMarkdown'
 import {indexReplyFiles} from './replyFileLinks'
 import {AgentDetail,ReplyActivity,useActivityFields} from './ReplyActivity'
-import {interruptExecution,recordSummary,recordTool,recordUsage,type ExecutionAttempt,type ToolExecution} from './execution'
+import {reviewFailure,type ReviewIssue,interruptExecution,recordSummary,recordTool,recordUsage,type ExecutionAttempt,type ToolExecution} from './execution'
 import {compactReplyContext,estimateReplyContext,modelContextWindow,ModelControls,persistConfig,Providers,readConfig,requestReply,type Config} from './Providers'
 import {ContextUsage} from './ContextUsage'
 import {estimateMessageTokens,type ContextMessage} from './conversationContext'
@@ -21,7 +21,7 @@ import {captureDocuments,documentComparisons,documentFormat,documentPaths,isComp
 import React,{Fragment,useLayoutEffect,useCallback,useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Panel,PanelGroup,PanelResizeHandle} from 'react-resizable-panels'
-import {Minus,Copy,Maximize2,Minimize2,Activity,ArrowUp,ArrowUpRight,BookOpen,ChevronDown,ChevronRight,Columns3,FileText,Folder,FolderOpen,Layers3,MessageSquare,Search,PanelLeftClose,PanelRight,Paperclip,Pencil,Plus,RefreshCw,Settings,Square,Trash2,X} from 'lucide-react'
+import {Minus,Copy,Maximize2,Minimize2,Activity,ArrowUp,ArrowUpRight,BookOpen,ChevronDown,ChevronRight,Columns3,FileText,Folder,FolderOpen,Layers3,MessageSquare,Search,PanelLeftClose,Paperclip,Pencil,Plus,RefreshCw,Settings,Square,Trash2,X} from 'lucide-react'
 import {readPreview,resolvePreview,savePreview,type PreviewBookmark} from './previewSession'
 import {Reader,type ReadingPosition} from './Reader'
 import {WorkspaceTree} from './WorkspaceTree'
@@ -216,7 +216,26 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     catch { /* Use the default when preferences are unavailable. */ }
     return 'provider'
   })
+  const [reviewRounds,setReviewRounds]=useState(()=>{
+    try{return reviewLimit(Number(localStorage.getItem('eiagent.reviewRounds')))}catch{return 2}
+  })
+  useEffect(()=>{
+    try{localStorage.setItem('eiagent.reviewRounds',String(reviewRounds))}catch{ /* Session only. */ }
+  },[reviewRounds])
+  const [alerts,setAlerts]=useState(()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem('eiagent.taskAlerts')??'{}')
+      return {notify:saved?.notify!==false,sound:saved?.sound!==false}
+    }catch{return {notify:true,sound:true}}
+  })
+  const liveAlerts=useRef(alerts)
   React.useLayoutEffect(()=>{
+    liveAlerts.current=alerts
+    try{localStorage.setItem('eiagent.taskAlerts',JSON.stringify(alerts))}catch{ /* Session only. */ }
+  },[alerts])
+  const liveSearchMode=useRef(searchMode)
+  React.useLayoutEffect(()=>{
+    liveSearchMode.current=searchMode
     if(browserBridge)try { localStorage.setItem('eiagent.searchMode',searchMode) } catch { /* Keep the choice in this window. */ }
   },[browserBridge,searchMode])
   const [taskAction,setTaskAction]=useState<{action:'rename'|'delete',id:string}>()
@@ -476,18 +495,28 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))setPermissionError('此环境无法选择可写文件')}
   }
   type Approval={task:string,name:ToolName,detail:string,finish:(ok:boolean)=>void}
-  type PendingCopy={agent:AgentState,artifact:Artifact,position:number,desktopId:string}
+  type PendingCopy={agent:Pick<AgentState,'id'>,artifact:Artifact,position:number,desktopId:string}
   const [copies,setCopies]=useState<Record<string,PendingCopy[]>>({})
   const [flows,setFlows]=useState<Record<string,FlowView>>({})
   const [approvals,setApprovals]=useState<Approval[]>([])
   const approval=approvals.find(a=>a.task===task.id)
+  type Version={ticket:string,desktopId:string,path:string,undone:boolean,document:boolean}
+  const [versions,setVersions]=useState<Record<string,Version[]>>({})
+  const [processing,setProcessing]=useState(false)
+  const attempted=useRef(new WeakSet<object>())
+  const newDeliveries=useRef(new WeakSet<DocumentProposal>())
+  const processingRef=useRef(false)
+  function rememberVersion(id:string,ticket:string,desktopId:string,path:string,document=false){
+    setVersions(prev=>({...prev,[id]:[{ticket,desktopId,path,document,undone:false},...prev[id]??[]]}))
+  }
   function ask(taskId:string,name:ToolName,args:Record<string,unknown>,access:Access,signal:AbortSignal,agent?:AgentState){
     const scope=isBrowserTool(name)?browserScope.current:undefined
     const lifetime=scope?AbortSignal.any([signal,scope.lifetime.signal]):signal
     if(lifetime.aborted)return Promise.resolve(false)
     return new Promise<boolean>(resolve=>{
       const target=typeof args.ref==='string'?access.browser?.targetLabels.get(args.ref):undefined
-      const detail=name==='write_document'?'在当前任务生成待审阅稿\n'+JSON.stringify(args)
+      const detail=name==='public_data'&&args.source==='bootstrap'?'仅生成模拟测试样本，不得用于论文实证。是否允许本地有放回抽样？\n'+JSON.stringify(args)
+        :name==='write_document'?'在当前任务生成待审阅稿\n'+JSON.stringify(args)
         :name==='browser_share'?`共享 ${access.browser?.page.origin} 的当前标签。网页读取结果会发送给当前模型供应商。切换标签、任务或网站时停止共享。`
         :name==='browser_read'?`读取 ${access.browser?.page.origin} 的当前网页，并将结果发送给当前模型供应商。`
         :name==='browser_action'?`在 ${access.browser?.page.origin} ${args.action==='type'?'填写':'点击'}「${target||'网页控件'}」。${args.action==='type'?'\n填写内容 '+String(args.text??''):''}`
@@ -513,11 +542,20 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   const directory=useRef<HTMLInputElement>(null)
   const [setup,setSetup]=useState<{id:string,initial:import('./workspaceFiles').ProjectConfig,copy?:boolean}>()
   const [graph,setGraph]=useState<Graph>(()=>revise([]))
-  const [graphOpen,setGraphOpen]=useState(false)
-  const [detail,setDetail]=useState<{task:string,position:number,run:string,id:string}>()
-  const inspected=detail?.task===task.id?task.messages[detail.position]?.executions?.flatMap(a=>a.agents??[]).find(a=>a.id===detail.id&&a.run===detail.run):undefined
-  useEffect(()=>setDetail(undefined),[task.id])
-  const [resultsOpen,setResultsOpen]=useState(false)
+  const [failure,setFailure]=useState<ReviewIssue>()
+  const [rightView,setRightView]=useState<'preview'|'agents'|'graph'|'results'>('preview')
+  const graphOpen=rightView==='graph'
+  const resultsOpen=rightView==='results'
+  const [detail,setDetail]=useState<{task:string,run:string,id:string}>()
+  const agentChoices=React.useMemo(()=>rightView==='agents'?task.messages.flatMap((message,position)=>
+    message.executions?.flatMap(a=>a.agents?.map(agent=>({agent,position}))??[])??[]):[],[task.messages,rightView])
+  const selectedAgent=agentChoices.find(({agent})=>detail?.task===task.id&&agent.id===detail.id&&agent.run===detail.run)
+    ??agentChoices.at(-1)
+  const inspected=selectedAgent?.agent
+  useEffect(()=>{
+    setDetail(undefined)
+    setRightView(view=>view==='agents'?'preview':view)
+  },[task.id])
   const [maximized,setMaximized]=useState(false)
   const [autoHide,setAutoHide]=useState(()=>{
     try{return localStorage.getItem('eiagent.autoHide')==='true'}catch{return false}
@@ -526,9 +564,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     try{localStorage.setItem('eiagent.autoHide',String(autoHide))}catch{/* Window-only preference. */}
   },[autoHide])
   useEffect(()=>{
-    if(autoHide&&!tabs.length&&!inspected&&!resultsOpen&&!graphOpen&&visible[1])show(2,false)
+    if(autoHide&&!tabs.length&&rightView==='preview'&&visible[1])show(2,false)
     if(autoHide&&tabs.length)show(2,true)
-  },[tabs.length,resultsOpen,graphOpen,autoHide,!!inspected])
+  },[tabs.length,rightView,autoHide])
   useEffect(()=>{
     if(!visible[2])setMaximized(false)
     if(!maximized)return
@@ -550,8 +588,8 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       if(directory!==currentRights.current.workspace)throw Error('科研空间已切换')
       directory.graph=data
       setGraph(data)
-      setDetail(undefined);setResultsOpen(false)
-      setGraphOpen(true)
+      setFailure(data.status==='paused'?reviewFailure(data.issue):undefined)
+      setRightView(view=>view==='agents'&&data.status==='running'?view:'graph')
       show(2,true)
     }finally{savingGraph.current=false}
   }
@@ -564,9 +602,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     const nextMode=selected?.config?.mode
     const restoredGraph=restoreGraph(selected?.graph,nextMode??'general')
     setGraph(restoredGraph)
+    setFailure(undefined)
     const display=!!nextMode&&nextMode!=='general'&&!!restoredGraph.nodes.length
-    setDetail(undefined);setResultsOpen(false)
-    setGraphOpen(display)
+    setDetail(undefined)
+    setRightView(display?'graph':'preview')
     if(display)show(2,true)
     if(selected){
       const cached=directories.current.get(key)
@@ -817,7 +856,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       setActivePane(current=>on?i:current===i?(i===1?0:1):current)
     }else setVisible(v=>v.map((s,k)=>k===i?on:s))
   }
-  function open(id:number){setDetail(undefined);setResultsOpen(false);setGraphOpen(false);setTabs(t=>t.includes(id)?t:[...t,id]);setActive(id);show(2,true)}
+  function open(id:number){setRightView('preview');setTabs(t=>t.includes(id)?t:[...t,id]);setActive(id);show(2,true)}
   function openChatImage(file:File){
     const existing=files.findIndex(item=>item?.chatImage?.file===file&&item.chatImage.task===task.id)
     if(existing>=0)return open(existing)
@@ -1146,6 +1185,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       return current?{...message,executions:[...attempts.slice(0,-1),transform(current)]}:message
     }
     function finish(status:'completed'|'failed'|'interrupted',stage:string,text?:string){
+      const {notify,sound}=liveAlerts.current
+      if(status!=='interrupted'&&(notify||sound)){
+        void window.eiagentDesktop?.taskAlert?.(status,notify,sound).catch(()=>{})
+      }
       if(executeStudy&&status==='failed')stage='科研主任务暂停 · '+stage
       const now=Date.now()
       change(message=>changeExecution({...message,text:text??message.text,working:false,failed:status!=='completed',notice:stage},
@@ -1158,6 +1201,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       waitingApproval=undefined
     }
     function commitDocument(next:DocumentDraft) {
+      for(const work of [next,...next.other??[]]){
+        const proposal=work.proposal
+        if(!work.source&&proposal?.destination&&!proposal.destination.revision&&proposal.replyIndex===position)newDeliveries.current.add(proposal)
+      }
       if(!checkpointId||!next.proposal){
         saveDocument(id,next)
         return
@@ -1263,6 +1310,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         })
         return comparisons.map(entry=>({path:entry.path,review:entry.before?'已附文档前后对比':'缺少原稿。用 process_status 补报 document_versions'}))
       }
+      const writer={run:crypto.randomUUID(),id:crypto.randomUUID(),task:'主任务文本写入'}
       async function runCode(directory:WorkspaceDirectory,name:ToolName,args:Record<string,unknown>,signal:AbortSignal,checkAuthorization:()=>void){
         const bridge=window.eiagentDesktop!.workspace
         const desktopId=directory.desktopId!
@@ -1284,6 +1332,20 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         }
         const path=name==='write_file'?workspaceRelativePath(args.path):undefined
         if(path&&/\.(docx|pdf)$/i.test(path))throw Error('请使用文档迭代工具，或通过程序指定迭代前后的文件路径。')
+        if(path&&bridge.agent&&typeof args.text==='string'&&(!isComparableDocument(path)||await workspaceFileEntry(directory,path))){
+          const data=new TextEncoder().encode(args.text)
+          const artifact=await bridge.agent(desktopId,'stage',{agent:writer,path,data:data.buffer}) as Artifact
+          checkAuthorization()
+          if(artifact.baseline!==null){
+            setCopies(prev=>({...prev,[id]:[...(prev[id]??[]).filter(v=>v.artifact.copy!==artifact.copy),{agent:writer,artifact,desktopId,position}]}))
+            return {path,status:'已有文件，待用户审阅后写入；磁盘仍为原版本'}
+          }
+          const ticket=crypto.randomUUID()
+          await bridge.agent(desktopId,'merge',{...artifact,ticket})
+          rememberVersion(id,ticket,desktopId,path)
+          change(message=>recordWorkspaceOutputs(message,[{workspace:workspaceIdentity(directory),path}]))
+          return {path,bytes:data.byteLength}
+        }
         if(path&&!isComparableDocument(path)){
           const result=await bridge.code(desktopId,name,args)
           change(message=>recordWorkspaceOutputs(message,[{workspace:workspaceIdentity(directory),path}]))
@@ -1424,9 +1486,17 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
             refreshTextEdits(value=>value+1)
           }}
           if(selection)documentRights.allowed=documentRights.allowed.filter(name=>name==='read_document'||name==='write_document')
-          else if(!recovery){
-            documentRights.allowed.push(searchMode==='browser'?'browser_search':'provider_search')
-            if(searchMode==='browser')documentRights.openSearch=(query,signal,check)=>openBrowserSearch(id,query,signal,check)
+        }
+        // Refresh search without invalidating unrelated approvals or the shared page.
+        if(!selection&&!recovery){
+          const search=liveSearchMode.current==='browser'?'browser_search':'provider_search'
+          if(!documentRights.allowed.includes(search)){
+            for(const rights of [documentRights,browserRights]){
+              if(!rights)continue
+              rights.allowed=rights.allowed.filter(name=>name!=='browser_search'&&name!=='provider_search')
+              rights.allowed.push(search)
+              rights.openSearch=search==='browser_search'?(query,signal,check)=>openBrowserSearch(id,query,signal,check):undefined
+            }
           }
         }
         if(!browser||!browserBridge||selection)return documentRights
@@ -1516,7 +1586,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         settled:settleWordApproval,
       }:undefined,{
         steering:{queue,taken:()=>change(message=>({...message})),sent:count=>change(message=>({...message,sentFollowUps:(message.sentFollowUps??0)+count}))},
-        research:study?{mode,execute:!!executeStudy,graph:structuredClone(executeStudy?{...graph,mode,group:typeof executeStudy==='string'?executeStudy:undefined,status:'confirmed' as const}:graph),save:persistGraph}:undefined,
+        research:study?{mode,reviewRounds,execute:!!executeStudy,graph:structuredClone(executeStudy?{...graph,mode,group:typeof executeStudy==='string'?executeStudy:undefined,status:'confirmed' as const}:graph),save:persistGraph}:undefined,
         memory:{task:id,global:runProvider.prompt,project:notes[project]?.text,
           session:conversationMessages(messages.slice(0,activeSummary?.through??0)).map(item=>item.content),
           verified:tasks.filter(t=>temporary?t.id===id:t.projectId===project).flatMap(t=>t.messages.flatMap(item=>
@@ -1825,19 +1895,27 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     openComparison(comparison)
     return true
   }
-  async function decideDocument(entry:typeof activeReview,apply:boolean,reviewed?:File,outcome:DocumentReviewOutcome=apply?'accepted':'rejected'){
+  async function decideDocument(entry:typeof activeReview,apply:boolean,reviewed?:File,outcome:DocumentReviewOutcome=apply?'accepted':'rejected',saveAs=false){
     const id=task.id
     let draft=documents.current.get(id)
     if(!entry||!draft||savingDocuments.current.has(entry.proposal))return
-    const {proposal,path,position}=entry
+    const {proposal,position}=entry
+    let path=entry.path
     const findWork=(draft:DocumentDraft)=>[draft,...(draft.other??[])].find(candidate=>candidate.proposal===proposal)
     let work=findWork(draft)
     if(!work)return
     setDocumentError('')
     let source=work.source
-    const file=reviewed??proposal.after
-    const target=proposal.destination??(source?.delivery?source:undefined)
-    if(apply&&(source||proposal.destination)){
+    let file=reviewed??proposal.after
+    let target=proposal.destination??(source?.delivery?source:undefined)
+    if(saveAs&&target){
+      const name=file.name.replace(/(\.[^.]+)$/,'（副本-'+crypto.randomUUID().slice(0,8)+'）$1')
+      file=new File([file],name,{type:file.type})
+      path='交付文档/'+name
+      target={workspace:target.workspace,path}
+      source=undefined
+    }
+    if(apply&&(source||target)){
       savingDocuments.current.add(proposal)
       try{
         const directory=currentRights.current.workspace
@@ -1868,7 +1946,9 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
           if(currentRights.current.mode==='只读')throw Error('当前权限为只读，无法保存')
           const current=documents.current.get(id)
           if(!current||!findWork(current))return
-          const savedPath=await saveDocument(directory.desktopId,parts.slice(1).join('/'),bytes,target.revision)
+          const ticket=crypto.randomUUID()
+          const savedPath=await saveDocument(directory.desktopId,parts.slice(1).join('/'),bytes,target.revision,ticket)
+          rememberVersion(id,ticket,directory.desktopId,savedPath,true)
           source={workspace:target.workspace,path:savedPath,revision,delivery:true}
           if(workspace&&currentRights.current.workspace===directory)refreshWorkspace(workspace.revision,[savedPath])
           draft=documents.current.get(id)
@@ -1942,9 +2022,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     refreshTextEdits(value=>value+1)
   }
   // Scope visibility to the originating reply, not the entire conversation.
-  async function decideCopy(item:PendingCopy,keep:boolean){
+  async function decideCopy(item:PendingCopy,keep:boolean,saveAs=false){
     setDocumentError('')
     const {desktopId,artifact}=item
+    let saved:WorkspaceFileReference|undefined
     const id=task.id
     try{
       if(keep){
@@ -1954,22 +2035,31 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
         const api=window.eiagentDesktop?.workspace.agent
         if(!api)throw Error('缺少副本合并能力')
         setSavingTextEdit(true)
-        await api(desktopId,'merge',artifact)
+        const ticket=crypto.randomUUID()
+        const path=await api(desktopId,'merge',{...artifact,ticket,saveAs}) as string
+        saved={workspace:workspaceIdentity(current.workspace),path}
+        rememberVersion(id,ticket,desktopId,path)
         setWorkspaceTreeVersion(version=>version+1)
       }
-      recordFileReview(id,item.position,item.agent.id+artifact.path,artifact.path,keep?'已保留':'已撤销')
+      recordFileReview(id,item.position,item.agent.id+artifact.path,saved?.path??artifact.path,keep?'已保留':'已撤销',saved)
       setCopies(prev=>({...prev,[id]:prev[id]?.filter(v=>v!==item)??[]}))
-    }catch(error){setDocumentError(error instanceof Error?error.message:'副本合并失败')}
+    }catch(error){
+      const detail=error instanceof Error?error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,''):'副本合并失败'
+      setDocumentError(artifact.path+'：'+detail)
+    }
     finally{setSavingTextEdit(false)}
   }
   const readyForReview=({position}:{position:number})=>!task.messages[position]?.working
-  const fileChanges:{key:string,name:string,summary?:string[],open?:()=>void,decide:(keep:boolean)=>void}[]=[
+  const fileChanges:{key:string,name:string,summary?:string[],open?:()=>void,alternate?:()=>Promise<void>,auto?:object,decide:(keep:boolean)=>Promise<void>}[]=[
     ...(copies[task.id]??[]).filter(readyForReview).map(item=>({
-      key:item.artifact.copy,name:item.artifact.path,summary:['子任务 '+item.agent.id.slice(0,8),item.artifact.copy],
-      decide:(keep:boolean)=>void decideCopy(item,keep)
+      key:item.artifact.copy,name:item.artifact.path,summary:['子任务 '+item.agent.id.slice(0,8),'送审快照：'+item.artifact.copy.replace('/workspace/','/review/')],
+      auto:item.artifact.baseline===null&&/^(代码|交付文档|实验数据)\//.test(item.artifact.path)&&!task.messages[item.position]?.failed?item.artifact:undefined,
+      alternate:()=>decideCopy(item,true,true),open:()=>void compareCopy(item),decide:(keep:boolean)=>decideCopy(item,keep)
     })),
     ...pendingDocuments.filter(readyForReview).map((entry,index)=>({
       key:'document-'+(entry.proposal.id??index),name:entry.path??entry.proposal.after.name,
+      auto:newDeliveries.current.has(entry.proposal)&&!task.messages[entry.position]?.failed?entry.proposal:undefined,
+      alternate:entry.proposal.destination||entry.path?.startsWith('交付文档/')?()=>decideDocument(entry,true,undefined,'accepted',true):undefined,
       open:()=>openDocumentReview(entry.proposal),decide:(apply:boolean)=>decideDocument(entry,apply),
     })),
     ...(textEdits.current.get(task.id)??[]).filter(readyForReview).map(edit=>({
@@ -1979,6 +2069,67 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       key:edit.id,name:edit.path,summary:edit.changes,open:()=>void reviewOffice(edit),decide:(apply:boolean)=>reviewOffice(edit,apply),
     })),
   ]
+  const [comparisonText,setComparisonText]=useState<{key:string,text:string}>()
+  async function compareDocument(key:string){
+    try{
+      const entry=pendingDocuments.find((v,i)=>'document-'+(v.proposal.id??i)===key)
+      const directory=currentRights.current.workspace
+      const draft=documents.current.get(task.id)
+      const work=[draft,...draft?.other??[]].find(w=>w?.proposal===entry?.proposal)
+      const target=entry?.proposal.destination??work?.source
+      if(!directory||!entry||!target||target.workspace!==workspaceIdentity(directory))throw Error('请切回原工作区')
+      const before=await workspaceFile(directory,target.path,true)
+      if(!before)throw Error('当前路径没有可比较的原件')
+      openComparison({id:crypto.randomUUID(),path:target.path,before,after:entry.proposal.after,reviewed:true})
+    }catch(error){setDocumentError(error instanceof Error?error.message:'无法比较文件')}
+  }
+  async function compareCopy(item:PendingCopy){
+    try{
+      const api=window.eiagentDesktop?.workspace.agent
+      if(!api||currentRights.current.workspace?.desktopId!==item.desktopId)throw Error('请切回原工作区')
+      const text=await api(item.desktopId,'compare',item.artifact) as string
+      setComparisonText({key:item.artifact.copy,text})
+    }catch(error){setDocumentError(String(error))}
+  }
+  async function processChanges(actions:(()=>Promise<void>)[]){
+    if(processingRef.current||pending||savingOfficeEdit||savingTextEdit)return
+    processingRef.current=true
+    setProcessing(true)
+    setDocumentError('')
+    try{
+      for(const action of actions){
+        if(requests.current.has(task.id))break
+        await action()
+      }
+    }catch(error){setDocumentError(error instanceof Error?error.message:'处理文件失败')}
+    finally{processingRef.current=false;setProcessing(false)}
+  }
+  useEffect(()=>{
+    if(pending||processing||processingRef.current||savingOfficeEdit||savingTextEdit||rights.mode==='只读'||!rights.workspace?.desktopId)return
+    const next=fileChanges.find(item=>item.auto&&!attempted.current.has(item.auto))
+    if(!next?.auto)return
+    attempted.current.add(next.auto)
+    void processChanges([()=>next.decide(true)])
+  })
+  const historyRows=versions[task.id]??[]
+  async function toggleVersion(version:Version){
+    const api=window.eiagentDesktop?.workspace.agent,current=currentRights.current
+    if(!api||current.workspace?.desktopId!==version.desktopId||current.mode==='只读'||!version.document&&!current.allowed.includes('write_file'))throw Error('请切回原工作区并检查写入权限')
+    const owned=(work:DocumentDraft)=>work.source?.path===version.path&&work.source.workspace===workspaceIdentity(current.workspace!)
+    const active=documents.current.get(task.id)
+    if(active&&[active,...active.other??[]].some(work=>owned(work)&&work.proposal))throw Error('请先处理该文件的待审建议')
+    await api(version.desktopId,'toggle',{ticket:version.ticket,undo:!version.undone})
+    setVersions(prev=>({...prev,[task.id]:prev[task.id].map(v=>v===version?{...v,undone:!v.undone}:v)}))
+    setWorkspaceTreeVersion(n=>n+1)
+    const draft=documents.current.get(task.id)
+    if(draft&&[draft,...draft.other??[]].some(owned)){
+      const file=await workspaceFile(current.workspace,version.path,true)
+      const revision=file&&await documentRevision(await file.arrayBuffer())
+      if(documents.current.get(task.id)!==draft)return
+      const refresh=(work:DocumentDraft)=>!owned(work)?work:{...work,file,source:file?{...work.source!,revision}:undefined}
+      saveDocument(task.id,{...refresh(draft),other:draft.other?.map(refresh)})
+    }
+  }
   async function reviewOffice(edit:OfficeEdit,keep?:boolean){
     if(!officeWorkspace||!officeBridge||officeDecision.current)return
     setDocumentError('')
@@ -2038,6 +2189,10 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
   function pendingEntries(position:number){
     return pendingDocuments.filter(entry=>entry.position===position&&readyForReview(entry)).map(({proposal,path})=>
       documentEntry(proposal.after,'document-pending-'+(proposal.id??'legacy'),path,proposal))
+  }
+  function renderAgentPreview(text:string,position:number){
+    return <ReplyMarkdown text={text} onOpen={replyWeb} onOpenFile={replyReference} onOpenFolder={replyFolder}
+      files={replyFiles} position={position} workspaceVersion={workspaceTreeVersion}/>
   }
   const replyWeb=useEventHandler(openWeb)
   const replyReference=useEventHandler(openWorkspaceReference)
@@ -2127,6 +2282,15 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       <button type="button" onClick={()=>setNoteDraft(undefined)}>取消</button>
     </form>}
     <MessageFeed taskId={task.id}>
+      {!task.messages.length&&!task.draft&&!task.draftImages?.length&&!task.document&&!deliveries.length&&
+        <section className="taskStart" aria-label="开始任务">
+          <h2>从哪里开始？</h2>
+          <div>
+            <button type="button" onClick={()=>input.current?.click()}><BookOpen/>添加 PDF</button>
+            <button type="button" onClick={()=>documentInput.current?.click()}><FileText/>导入文档</button>
+            <button type="button" onClick={()=>pickQuick('/')}><span aria-hidden="true">/</span>快捷操作</button>
+          </div>
+        </section>}
       {!!deliveries.length&&<details className="taskDeliveries">
         <summary>交付成果 · {deliveries.length}</summary>
         {deliveries.map(({file,position},i)=><div key={i}>
@@ -2144,8 +2308,8 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
           {input.content&&<p>{input.content}</p>}
           {input.pastedImages&&<ChatImages onOpen={openChatImage} files={input.pastedImages}/>}
         </div>)}
-        <ReplyActivity inspect={agent=>{
-          setResultsOpen(false);setGraphOpen(false);setDetail({task:task.id,position,run:agent.run,id:agent.id});show(2,true)
+        <ReplyActivity renderPreview={text=>renderAgentPreview(text,position)} showFailure={setFailure} inspect={agent=>{
+          setRightView('agents');setDetail({task:task.id,run:agent.run,id:agent.id});show(2,true)
         }} stop={message.working?child=>flows[task.id]?.children?.get(child)?.cancel():undefined} message={message} fields={activity.fields} activeStep={flows[task.id]?.position===position
           ?flows[task.id].plan.find(step=>step.status==='in_progress')?.step:undefined}/>
         {flows[task.id]?.position===position&&<FlowPanel view={flows[task.id]} redraw={()=>setFlows(old=>{
@@ -2207,25 +2371,42 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
           {message.failed&&study&&message.notice?.startsWith('科研主任务暂停')?
             graph.status==='paused'&&position===task.messages.length-1?
               <button disabled={pending} onClick={()=>startStudy(graph.group)}>重试未完成节点</button>:
-              <button disabled={pending} onClick={()=>{setGraphOpen(true);setDetail(undefined);setResultsOpen(false);show(2,true)}}>查看科研进度</button>:
+              <button disabled={pending} onClick={()=>{setRightView('graph');show(2,true)}}>查看科研进度</button>:
             message.failed&&<button disabled={pending} onClick={()=>retry(position)}>重试</button>}
           {message.text&&!message.working&&<CopyReply text={message.text}/>}
         </div>}
       </div>)}
       {pendingEntries(-1)}
-    </MessageFeed>
-    {fileChanges.length>0&&<section className="composerChanges" aria-label="待审文件改动">
-      <header>待审文件改动 · {fileChanges.length}</header>
-      <ul>{fileChanges.map(({key,name,open,decide,summary})=><Fragment key={key}><li>
+    {(fileChanges.length>0||historyRows.length>0)&&<details key={task.id} className="composerChanges">
+      <summary>本次文件变更 · {fileChanges.length} 项待审 · {historyRows.length} 个保存版本</summary>
+      {fileChanges.length>0&&<section aria-label="待审文件改动">
+      {fileChanges.length>1&&<header>
+        <button disabled={pending||processing} onClick={()=>void processChanges(fileChanges.map(item=>()=>item.decide(true)))}>全部保留</button>
+        <button disabled={pending||processing} onClick={()=>void processChanges(fileChanges.map(item=>()=>item.decide(false)))}>全部撤销</button>
+      </header>}
+      <ul>{fileChanges.map(({key,name,open,decide,summary,alternate})=><Fragment key={key}><li>
         {open?<button type="button" className="composerChangeName" title={name} onClick={open}><FileText/><span>{name}</span></button>
           : <span className="composerChangeName" title={name}><FileText/><span>{name}</span></span>}
-        <button type="button" className="keepChange" disabled={pending||savingTextEdit||savingOfficeEdit} onClick={()=>void decide(true)}>保留</button>
-        <button type="button" disabled={pending||savingTextEdit||savingOfficeEdit} onClick={()=>void decide(false)}>撤销</button>
+        {alternate&&open&&<button disabled={pending||processing} onClick={()=>void (summary?open():compareDocument(key))}>重新比较</button>}
+        {alternate&&<button disabled={pending||processing} onClick={()=>void processChanges([alternate])}>另存为副本</button>}
+        <button className="keepChange" disabled={pending||processing} onClick={()=>void processChanges([()=>decide(true)])}>保留</button>
+        <button disabled={pending||processing} onClick={()=>void processChanges([()=>decide(false)])}>撤销</button>
       </li>{summary&&<li className="officeChangeSummary"><details>
         <summary>查看 {name} 的变更摘要</summary>
         <ul>{summary.map((line,index)=><li key={index}>{line}</li>)}</ul>
-      </details></li>}</Fragment>)}</ul>
-    </section>}
+
+      </details></li>}{comparisonText?.key===key&&<li><pre>{comparisonText.text}</pre></li>}</Fragment>)}</ul>
+      </section>}
+      <ul>{historyRows.map(version=><li key={version.ticket}>
+        <button className="composerChangeName" disabled={version.undone} onClick={()=>{
+          const dir=currentRights.current.workspace
+          if(dir?.desktopId===version.desktopId)void openWorkspaceReference({workspace:workspaceIdentity(dir),path:version.path})
+        }}><FileText/><span>{version.path}</span></button>
+        <small>{version.undone?'已撤销':'已保存'}</small>
+        <button disabled={pending||processing} onClick={()=>void processChanges([()=>toggleVersion(version)])}>{version.undone?'恢复':'撤销保存'}</button>
+      </li>)}</ul>
+    </details>}
+    </MessageFeed>
     {running&&<RunMonitor key={task.id} attempt={running} model={provider?.model} plan={flows[task.id]?.plan??[]} controls={flows[task.id]?.children}/>}
     <div className="composer" onDragOver={event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault()}} onDrop={dropFiles}>
       {token&&<QuickMenu busy={pending} token={token} directory={workspace?.directory} skills={provider?.skills?.map(skill=>skill.name)??[]} pick={pickQuick}/>}
@@ -2315,35 +2496,50 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
     documentPreviewPaths.current=[draft?.source,iterationOpen&&!reviewedEntry?task.document?.source:undefined,reviewedLink]
       .filter((source):source is DocumentSource=>Boolean(source&&source.workspace===identity)).map(source=>source.path)
   },[draft,iterationOpen,reviewedEntry,task.document,reviewedLink,directoryForDocuments])
+  const previewOpen=rightView==='preview'
   const preview=<section className={maximized?'preview maximized':'preview'}>
-    <div className="panehead"><PanelRight/><strong>{inspected?"子任务详情":study&&graphOpen?"科研图谱":"预览"}</strong>
-      <form style={study&&graphOpen?{display:"none"}:undefined} onSubmit={event=>{
-        event.preventDefault()
-        const field=event.currentTarget.elements.namedItem('address') as HTMLInputElement
-        if (/^https?:\/\//i.test(field.value)) openWeb(field.value)
-      }}><input aria-label="网页地址" name="address" type="url" placeholder="粘贴网址，按回车打开"/></form>
-      {inspected&&<button aria-label="关闭子任务详情" onClick={()=>{setDetail(undefined);setMaximized(false);if(compact)show(1,true)}}>返回</button>}
-      {resultsOpen&&<button aria-label="关闭成果" onClick={()=>setResultsOpen(false)}>返回</button>}
-      {study&&<button style={{marginLeft:"auto"}} aria-label="科研图谱" aria-pressed={graphOpen} onClick={()=>{setDetail(undefined);setResultsOpen(false);setGraphOpen(!graphOpen)}}>{graphOpen?"返回预览":"科研图谱"}</button>}
+    <div className="panehead rightHeader">
+      <nav aria-label="右栏视图">
+        <button aria-pressed={previewOpen} onClick={()=>setRightView('preview')}>预览</button>
+        <button aria-pressed={rightView==='agents'} onClick={()=>setRightView('agents')}>子任务</button>
+        {study&&<button aria-pressed={graphOpen} onClick={()=>setRightView('graph')}>科研图谱</button>}
+      </nav>
+      {resultsOpen&&<button aria-label="关闭成果" onClick={()=>setRightView('preview')}>返回</button>}
       <button aria-label={maximized?'还原预览':'最大化预览'} title={maximized?'还原预览':'最大化预览'} onClick={()=>setMaximized(!maximized)}>{maximized?<Minimize2/>:<Maximize2/>}</button>
       {closeButton(2)}
     </div>
+    <form hidden={!previewOpen} className="previewAddress" onSubmit={event=>{
+      event.preventDefault()
+      const field=event.currentTarget.elements.namedItem('address') as HTMLInputElement
+      if (/^https?:\/\//i.test(field.value)) openWeb(field.value)
+    }}><input aria-label="网页地址" name="address" type="url" placeholder="粘贴网址，按回车打开"/></form>
     {resultsOpen&&<TaskResults task={task} open={openWorkspaceReference} draft={openDocument}
       reveal={file=>{setMaximized(false);openWorkspaceFolder(file)}} compare={item=>{setMaximized(false);openComparison(item)}}
       origin={position=>{setMaximized(false);show(1,true);requestAnimationFrame(()=>document.getElementById('origin-'+position)?.scrollIntoView({block:'center'}))}}/>}
-    {inspected&&<AgentDetail key={inspected.run+inspected.id} agent={inspected}/>}
-    {!inspected&&!resultsOpen&&!(study&&graphOpen)&&<PreviewTabs tabs={tabs.flatMap(id=>{
+    {rightView==='agents'&&(!inspected||!selectedAgent?<p className="agentEmpty">当前任务暂无子任务</p>:<>
+      {(agentChoices.length>1||compact)&&<div className="agentPicker">
+        {agentChoices.length>1&&<select aria-label="选择子任务" value={agentChoices.indexOf(selectedAgent)} onChange={event=>{
+          const {agent}=agentChoices[Number(event.target.value)]
+          setDetail({task:task.id,run:agent.run,id:agent.id})
+        }}>{agentChoices.map(({agent},index)=><option key={index} value={index}>{index+1}. {agent.task}</option>)}</select>}
+        {compact&&<button aria-label="关闭子任务详情" onClick={()=>{setRightView('preview');setMaximized(false);if(compact)show(1,true)}}>返回对话</button>}
+      </div>}
+      <AgentDetail key={inspected.run+inspected.id} agent={inspected}>
+        {inspected.preview&&renderAgentPreview(inspected.preview,selectedAgent.position)}
+      </AgentDetail>
+    </>)}
+    {previewOpen&&<PreviewTabs tabs={tabs.flatMap(id=>{
       const file=files[id]
       if (!file) return []
       const label=file.web?file.url:file.officeDraft?file.name+' · 待审':file.workspacePath?.replace(/^\d+\//,'')??file.name
       const draft=file.documentTask?documents.current.get(file.documentTask):undefined
       const name=draft?.file?.name??draft?.proposal?.after.name??file.name
       return [{id,name,label:file.documentTask?name:label,web:file.web}]
-    })} active={graphOpen?-1:active} onSelect={id=>{setGraphOpen(false);setActive(id)}} onClose={close}/>}
-    {study&&graphOpen&&<ResearchGraph key={project+':'+mode} mode={mode} graph={graph} busy={pending||graph.status==='running'} save={persistGraph}
+    })} active={active} onSelect={setActive} onClose={close}/>}
+    {study&&graphOpen&&<ResearchGraph showFailure={()=>setFailure(reviewFailure(graph.issue))} key={project+':'+mode} mode={mode} graph={graph} busy={pending||graph.status==='running'} save={persistGraph}
       discuss={s=>{update({draft:task.draft+s});chatInput.current?.focus()}}
       pause={()=>studyRequest.current?.abort()} start={startStudy}/>}
-    <div style={inspected||resultsOpen||graphOpen&&study?{display:"none"}:undefined} className="previewPanel" id="preview-panel" role={activeFile?'tabpanel':undefined}
+    <div style={previewOpen?undefined:{display:"none"}} className="previewPanel" id="preview-panel" role={activeFile?'tabpanel':undefined}
       aria-labelledby={activeFile?`preview-tab-${active}`:undefined}>
     {tabs.map(id=>{
       const file=files[id]
@@ -2369,10 +2565,11 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
             readingPositions.current[active]=position
             queuePreviewSave.current(pageChanged)
           }}/>
-          : <div className="empty"><BookOpen/>从左侧文件栏选择文件，或打开对话中的附件。</div>}
+          : <div className="empty previewHint"><BookOpen/><span>从左侧文件栏选择文件，或打开对话中的附件。</span></div>}
     </div>
   </section>
   return <>
+    {failure&&<ReviewFailure {...failure} close={()=>setFailure(undefined)}/>}
     {setup&&<ProjectSettings initial={setup.initial} copy={setup.copy} close={()=>setSetup(undefined)} submit={async input=>{
       const bridge=window.eiagentDesktop!.workspace
       const selected=await bridge.configure!(setup.id,input)
@@ -2384,7 +2581,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
       {compact&&<nav className="paneTabs" aria-label="切换栏位">{panes.map((name,i)=>
         <button key={name} aria-label={'切换到'+name+'栏'} aria-pressed={visible[i]} onClick={()=>show(i,true)}>{name}</button>)}</nav>}
       <button className="resultsToggle" aria-pressed={resultsOpen&&visible[2]} onClick={()=>{
-        setDetail(undefined);setResultsOpen(!(resultsOpen&&visible[2]));setGraphOpen(false);show(2,true)
+        setRightView(resultsOpen&&visible[2]?'preview':'results');show(2,true)
       }}><FolderOpen/>成果</button>
       <button className="iconTool" aria-label="设置" title="设置" onClick={()=>setSettings(true)}><Settings/></button>
       {!compact&&<button className="iconTool" aria-label="布局" title="布局" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Columns3/></button>}
@@ -2443,7 +2640,7 @@ function App({storage,restored,initialConfig,wordApprovals,restoreFailed=false}:
           setContextNotices({})
           setTasks(clearSummaryCache)
         }}/>}
-      config={config} preferences={{theme,setTheme,searchMode,setSearchMode,browserAvailable:Boolean(browserBridge)}}
+      config={config} preferences={{theme,setTheme,reviewRounds,setReviewRounds,alerts,setAlerts,searchMode,setSearchMode,browserAvailable:Boolean(browserBridge)}}
       images={imageBridge&&{bridge:imageBridge,workspace:workspace?.directory.desktopId,save:next=>{imageConfig.current=next;setSettings(false)}}}
       save={async next=>{
       await saveProviderConfig(next)

@@ -1,9 +1,16 @@
 import type {AgentState} from './subagent'
-import type {ToolName} from './toolAccess'
+import type {executionLabels} from './toolAccess'
+
+export type ReviewIssue={title:string,reason:string}
+// Saved task stages wrap the original graph error with a pause notice.
+export function reviewFailure(text?:string):ReviewIssue|undefined {
+  const match=text?.match(/^(?:科研主任务暂停 · )?([^·\n]{1,24}未通过) · ([\s\S]+)$/)
+  if(match)return {title:match[1],reason:match[2]}
+}
 
 export type ToolExecution = {
   id: string
-  name?: ToolName
+  name?: keyof typeof executionLabels
   status: 'waiting' | 'running' | 'succeeded' | 'rejected' | 'failed' | 'interrupted'
   startedAt: number
   finishedAt?: number
@@ -81,6 +88,12 @@ export function interruptExecution(attempt: ExecutionAttempt, stage: string, fin
 
 // Error messages from the OS, document contents and remote services may contain input data.
 const safeToolErrors = new Set([
+  '编号重复或证据目标不存在','依赖不存在或形成循环','请提供研究节点','无法解析依赖',
+  '当前网页已切换，请重新请求共享。','用户已停止共享此页，请由用户手动恢复。',
+  '网页操作目标已变化，请先重新读取网页','网页或共享权限已变化，请核对当前网页后重新请求。',
+  '联网方式已切换，旧搜索已停止。请使用当前工具列表中的搜索方式。',
+  '已达到子任务层级上限','找不到子任务','当前任务中没有该引用','Skill 未启用',
+  '已暂停，收到回答后请重新判断此操作','先处理问题结果，再按需重新请求写入',
   '供应商未返回已完成的原生搜索。', '供应商未返回可读的搜索结果。',
   '请输入 1 至 500 字符的搜索关键词。',
   '工具未授权', '工具权限已关闭', '工具权限已撤回',
@@ -99,7 +112,9 @@ const safeToolErrors = new Set([
   '段落编号不存在或重复，请重新读取当前文档', '需要授权目标文件和文本',
 ])
 
-export function toolFailureReason(error: unknown): string {
+export function toolFailureReason(error: unknown, name?: ToolExecution['name']): string {
+  if(error instanceof Error && error.name==='ZodError')return name==='propose_research_graph'
+    ? '科研节点格式不正确，请检查节点编号、阶段、依赖和操作参数。' : '工具参数格式不正确，请检查必填项和参数类型。'
   if (error instanceof SyntaxError) return '无法解析工具参数或返回数据'
   if (error instanceof DOMException && error.name === 'TimeoutError') return '工具执行超时'
   const message = error instanceof Error ? error.message : ''
@@ -108,7 +123,10 @@ export function toolFailureReason(error: unknown): string {
   const unsupported = /^当前供应商或模型不支持此原生搜索接口（HTTP (400|404|405|422|501)）。可在「设置 → 通用」选择内置浏览器。$/.exec(message)
   if (unsupported) return '原生搜索请求未获支持（HTTP '+unsupported[1]+'）。可在「设置 → 通用」切换为内置浏览器搜索。'
   if (/^Exa (搜索失败（HTTP [1-5]\d\d）|搜索超时|未返回可核验的网页来源|连接或响应异常|搜索服务暂不可用)$/.test(message)) return message
+  const dataError=message.match(/公开数据请求失败（HTTP ([1-5]\d\d)）/)
+  if(dataError)return `公开数据请求失败（HTTP ${dataError[1]}）`
   if (safeToolErrors.has(message)) return message
+  if(message.startsWith('前置依赖不能来自后续阶段：'))return '前置依赖不能来自后续阶段'
   if (/^(未找到工作区目录|未找到工作区文件|未找到文件)：/.test(message)) return '未找到指定的工作区文件或目录'
   if (message.startsWith('磁盘文件已移动、删除或无法读取：')) return '磁盘文件已移动、删除或无法读取'
   if (/^第 \d+ 段/.test(message)) return '指定段落无法按当前参数修改，请重新读取工作稿'

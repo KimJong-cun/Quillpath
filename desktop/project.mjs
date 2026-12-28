@@ -51,7 +51,6 @@ export async function configure(root,input,copy=false){
   const home=await folder(root,'.eiagent')
   for(const name of ['memory','sessions','agents','checkpoints'])await folder(home,name)
   if(config.mode!=='general'){
-    for(const name of ['研究规划','参考资料','代码','实验数据','实验结果','论文图表','文档底稿','审稿记录','交付文档','模板'])await folder(root,name)
     const research=await folder(home,'research')
     for(const [name,value] of Object.entries({graph:null,decisions:[],evidence:[]})){
       if(!await info(join(research,name+'.json')))await save(research,name,value)

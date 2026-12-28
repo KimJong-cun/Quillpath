@@ -8,19 +8,33 @@ const endpoint='https://api.crossref.org/works'
 const normalize=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'')
 const doiOf=(h:Hit)=>typeof h?.DOI==='string'?h.DOI.trim().toLowerCase():''
 const titleOf=(h:Hit)=>Array.isArray(h?.title)&&typeof h.title[0]==='string'?h.title[0].trim():''
-export async function searchWorks(query:string,signal:AbortSignal,request=fetch){
+export async function searchWorks(query:string,signal:AbortSignal,request=fetch,options:{references?:number,recentYears?:number}={}){
   signal.throwIfAborted()
   if(!query.trim()||query.length>240)throw Error('检索式限 1 至 240 字符')
   const verified:Work[]=[]
   const excluded:{title:string,doi:string,reason:string}[]=[]
-  const url=endpoint+'?'+new URLSearchParams({'query.title':query,rows:'8',select:'DOI,title'})
+  const limit=options.references??8,window=options.recentYears
+  if(!Number.isInteger(limit)||limit<1||limit>30||window!==undefined&&(!Number.isInteger(window)||window<1||window>50))throw Error('文献检索范围无效')
+  const yearNow=new Date().getFullYear(),first=window?yearNow-window+1:undefined
+  const rows=options.references||window?limit*2:limit
+  const params=new URLSearchParams({'query.title':query,rows:String(rows),select:'DOI,title'})
+  if(first)params.set('filter',`from-pub-date:${first}-01-01,until-pub-date:${new Date().toISOString().slice(0,10)},type:journal-article`)
+  const url=endpoint+'?'+params
   const report={query,url,provider:'Crossref',time:new Date().toISOString(),verified,excluded}
   const seen=new Set<string>()
   let unavailable=0
-  async function get(address:string){
+  async function get(address:string,retry=true):Promise<any>{
     signal.throwIfAborted()
     const res=await request(address,{credentials:'omit',redirect:'error',
       signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])})
+    if(retry&&[429,502,503,504].includes(res.status)){
+      await res.body?.cancel()
+      const delay=Number(res.headers.get('Retry-After')??1)
+      if(Number.isFinite(delay)&&delay>=0&&delay<=5){
+        await new Promise<void>(resolve=>setTimeout(resolve,delay*1000))
+        return get(address,false)
+      }
+    }
     if(!res.ok)throw Error('HTTP '+res.status)
     return (await res.json()).message
   }
@@ -32,11 +46,12 @@ export async function searchWorks(query:string,signal:AbortSignal,request=fetch)
     signal.throwIfAborted()
     return {...report,status:'unavailable',error:String(error)}
   }
-  for(const hit of items.slice(0,8)){
+  for(const hit of items.slice(0,rows)){
+    if(verified.length>=limit)break
     const title=titleOf(hit),doi=doiOf(hit)
     const exclude=(reason:string)=>excluded.push({title,doi,reason})
     if(!/^10\.\d{4,9}\/[^\s?#]+$/.test(doi)||!normalize(title)){exclude('无效 DOI 或标题');continue}
-    const identity=doi+'|'+normalize(title)
+    const identity=doi
     if(seen.has(identity)){exclude('重复 DOI');continue}
     seen.add(identity)
     try{
@@ -44,6 +59,8 @@ export async function searchWorks(query:string,signal:AbortSignal,request=fetch)
       if(doiOf(work)!==doi){exclude('DOI 回查不一致');continue}
       if(normalize(titleOf(work))!==normalize(title)){exclude('标题不匹配');continue}
       const year=work.published?.['date-parts']?.[0]?.[0]
+      if(first&&(!year||!Number.isInteger(year)||year<first||year>yearNow)){exclude('不在指定年份内');continue}
+      if(verified.some(w=>normalize(w.title)===normalize(title))){exclude('重复标题');continue}
       const author=work.author?.[0]?.family
       verified.push({id:'R'+(verified.length+1),title:titleOf(work),doi,
         year:Number.isInteger(year)?year:undefined,author:typeof author==='string'?author:undefined})

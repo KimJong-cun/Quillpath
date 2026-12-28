@@ -4,6 +4,7 @@ export type ProjectConfig={name:string,mode:'ei'|'journal'|'general'}
 type ProjectInfo={config?:ProjectConfig,legacy?:string,graph?:unknown}
 export type WorkspaceDirectory = ProjectInfo & {
   kind: 'directory', name: string, identity?: string, desktopId?: string, localPath?: string, values: () => AsyncIterable<WorkspaceEntry>
+  readAgentCopy?: (path:string,bounded?:boolean)=>Promise<File>
   importItems?: (kind: WorkspaceImportKind, files?: File[]) => Promise<WorkspaceImportResult | null>
 }
 export type WorkspaceImportKind = 'mixed' | 'draft' | 'template' | 'reference' | 'library'
@@ -18,11 +19,11 @@ export type AgentMemory = {kind:'project', text:string} |
 export type DesktopWorkspaceBridge = {
   saveMemory?(id:string, entry?:AgentMemory):Promise<void>
   entryMenu?(id: string, parts: string[]): Promise<void>
-  saveDocument(id: string, name: string, data: ArrayBuffer, expectedRevision?: string): Promise<string>
+  saveDocument(id: string, name: string, data: ArrayBuffer, expectedRevision?: string, ticket?:string): Promise<string>
   office?(id:string,task:string,action:'run'|'cancel'|'decide'|'preview',input:Record<string,unknown>):Promise<unknown>
   readPresentationDraft(id: string, task: string, proposal: string): Promise<DesktopFile>
   code(id:string,name:string,args:Record<string,unknown>,agent?:{id:string,run:string,task:string}):Promise<unknown>
-  agent?(id:string,action:'stage'|'merge'|'inspect'|'put'|'get'|'audit'|'experiment',input:object):Promise<unknown>
+  agent?(id:string,action:'stage'|'importCopy'|'capture'|'merge'|'toggle'|'compare'|'inspect'|'put'|'get'|'audit'|'experiment'|'public_data',input:object):Promise<unknown>
   onChanged(callback: (id: string, paths: string[] | null) => void): () => void
   configure?(id:string,input:ProjectConfig):Promise<DesktopWorkspace>
   graph?(id:string,graph:object):Promise<void>
@@ -53,6 +54,12 @@ export function desktopDirectory(bridge: DesktopWorkspaceBridge, workspace: Desk
     }}
   }
   return {...directory(workspace.name, []), config:workspace.config,legacy:workspace.legacy,graph:workspace.graph,identity: workspace.identity, desktopId:workspace.id, localPath:workspace.localPath,
+    async readAgentCopy(path,bounded){
+      if(!bridge.agent)throw Error('无法核验子任务副本')
+      await bridge.agent(workspace.id,'inspect',{copy:path})
+      const parts=path.split('/')
+      return toFile(parts.at(-1)!,await bridge.read(workspace.id,parts,bounded))
+    },
     importItems: (kind,files) => bridge.importItems(workspace.id, kind,files)}
 }
 
@@ -161,6 +168,10 @@ export async function workspaceFile(directory: WorkspaceDirectory, path: string,
 }
 
 export async function workspaceFileEntry(directory: WorkspaceDirectory, path: string): Promise<WorkspaceFile | undefined> {
+  // The file tree hides internal entries. Only manifested, verified copies are readable by path.
+  if(directory.readAgentCopy&&path.startsWith('.eiagent/agents/')){
+    return {kind:'file',name:path.split('/').at(-1)!,getFile:bounded=>directory.readAgentCopy!(path,bounded)}
+  }
   const separator = path.indexOf('/')
   const name = separator < 0 ? path : path.slice(0, separator)
   for await (const entry of directory.values()) {
